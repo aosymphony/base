@@ -1,0 +1,23 @@
+[package]
+name = "walker-files-dtype-of-filesystem"
+version.workspace = true
+edition.workspace = true
+description = "AO Platform — walker: filesystem → files + d_type. Readdir-level enumeration; acquires a consistent view (snapshot or RO-lock) before walking. Stage 1 of fs discover/extract."
+
+[lib]
+name = "walker_files_dtype_of_filesystem"
+path = "src/lib.rs"
+
+[dependencies]
+walkers-fs-core = { path = "../core" }
+# Only the snapshot abstraction — concrete providers (in `snap`) are
+# injected by the composing layer (FilesDtypeOfFilesystem::with_providers),
+# so this walker never depends on a snapshot implementation.
+foundation-snapshot = { path = "../../../foundation/snapshot" }
+futures.workspace = true
+walkdir.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+tokio-stream.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

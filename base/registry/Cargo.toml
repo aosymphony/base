@@ -1,0 +1,21 @@
+[package]
+name = "base-registry"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — vendor / engine / variant registry: configurable per-deployment catalogue of which IR enum entries are enabled and which capabilities (discoverable / extractable / emittable / ...) each one carries."
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "base_registry"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_yaml.workspace = true
+thiserror  = "2"
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile   = "3"

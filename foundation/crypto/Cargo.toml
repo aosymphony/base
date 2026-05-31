@@ -1,0 +1,25 @@
+[package]
+name = "foundation-crypto"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — encryption and key management (AES-256-GCM, ChaCha20-Poly1305, envelope encryption)"
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "foundation_crypto"
+path = "src/lib.rs"
+
+[dependencies]
+aes-gcm.workspace = true
+chacha20poly1305.workspace = true
+rand.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json = "1"
+sha2.workspace = true
+thiserror = "2"
+zeroize = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

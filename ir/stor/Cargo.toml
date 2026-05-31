@@ -1,0 +1,21 @@
+[package]
+name = "ir-stor"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — storage array migration IR (volumes, LUNs, snapshots, replication)"
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "ir_stor"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+serde_json = "1"
+chrono = { workspace = true, features = ["serde"] }

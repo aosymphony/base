@@ -1,0 +1,25 @@
+[package]
+name = "aoctl"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — aoctl dispatcher. Kubectl-style plugin-on-PATH binary that routes `aoctl <n> <args>` to an `aoctl-<n>` plugin binary found on `$AO_PLUGIN_DIR`, the platform install dir (`/opt/ao/bin` on Linux, `%ProgramFiles%\\AOmation\\AO\\bin` on Windows), or `$PATH`."
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "aoctl"
+path = "src/lib.rs"
+
+[[bin]]
+name = "aoctl"
+path = "src/bin/aoctl.rs"
+
+[dependencies]
+base-cli-common = { path = "../base/cli-common" }
+serde_json = "1"
+
+[dev-dependencies]
+# For writing temporary plugin binaries (shell scripts) into a
+# tempdir during integration tests.
+tempfile = "3"

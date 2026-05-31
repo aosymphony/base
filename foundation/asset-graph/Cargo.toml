@@ -1,0 +1,19 @@
+[package]
+name = "foundation-asset-graph"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — asset graph: extends asset tree with many-to-many relationships (graph, not tree)"
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "foundation_asset_graph"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+serde_json = "1"

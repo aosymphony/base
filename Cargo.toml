@@ -1,0 +1,108 @@
+# Standalone workspace for the AO shared substrate (ao-base):
+# foundation + ir + base + walkers + aoctl (systems split out to ao-sys).
+# Split out of the ao-work monorepo.
+# Pure floor: ZERO cross-repo dependencies (the 2 aip-pack-coupled objstor
+# walkers moved to ao-etr). Sits at the bottom alongside ao-aip.
+[workspace]
+resolver = "2"
+members = [
+    "base/cli-common",
+    "base/persistence",
+    "base/profile",
+    "base/registry",
+    "foundation/asset",
+    "foundation/asset-graph",
+    "foundation/catalog",
+    "foundation/compress",
+    "foundation/crypto",
+    "foundation/http/runner",
+    "foundation/http/runner-reqwest",
+    "foundation/kv/embedded",
+    "foundation/kv/store",
+    "foundation/kv/tikv",
+    "foundation/manifest",
+    "foundation/ndmp",
+    "foundation/objstor/uploader/azure-blob",
+    "foundation/objstor/uploader/s3",
+    "foundation/observability",
+    "foundation/observability-metrics",
+    "foundation/rbac",
+    "foundation/request-store",
+    "foundation/snap-diff",
+    "foundation/snapshot",
+    "foundation/transfer-quic",
+    "ir/bpms",
+    "ir/dg",
+    "ir/mft",
+    "ir/obs",
+    "ir/pct",
+    "ir/petri",
+    "ir/stor",
+    # aoctl — kubectl-style umbrella CLI dispatcher (zero product deps; only
+    # base-cli-common). Shared infra that all product plugins link against.
+    "aoctl",
+    # walkers — composable async-Stream enumeration primitives (folded in from
+    # the former ao-walkers repo; depends only on foundation, also in this repo).
+    "walkers/fs/acl",
+    "walkers/fs/core",
+    "walkers/fs/files-content-of-files-dtype",
+    "walkers/fs/files-content-stream-of-files-dtype",
+    "walkers/fs/files-dtype-of-filesystem",
+    "walkers/fs/files-metadata-of-files-dtype",
+    "walkers/fs/filesystems-of-server",
+    "walkers/fs/filesystems-of-storage",
+    "walkers/fs/fsmeta",
+    "walkers/fs/objects-of-object-storage",
+]
+
+[workspace.package]
+version      = "0.2.0"
+edition      = "2021"
+rust-version = "1.94.1"
+license      = "Proprietary"
+authors      = ["AOmation GmbH <info@aomation.de>"]
+
+[workspace.dependencies]
+aes-gcm = "0.10"
+async-trait = "0.1"
+axum = "0.7"
+base64 = "0.22"
+bitflags = ">=2.6.0"
+blake3 = "1"
+bytes = "1"
+chacha20poly1305 = "0.10"
+chrono = "0.4"
+clap = "4"
+dirs = "5"
+fastrand = "2"
+flate2 = "1"
+futures = "0.3"
+hex = "0.4"
+hmac = "0.12"
+lz4_flex = "0.11"
+metrics = "0.24"
+metrics-exporter-prometheus = "0.17"
+metrics-util = "0.20"
+mockito = "1"
+parking_lot = "0.12"
+quick-xml = "0.37"
+rand = "0.8"
+rcgen = "0.13"
+redb = "2"
+reqwest = "0.12"
+rustls = "0.23"
+serde = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+tokio = "1"
+tokio-stream = "0.1"
+toml = "0.8"
+tower = "0.4"
+tracing = "0.1"
+tracing-subscriber = "0.3"
+url = "2"
+walkdir = "2"
+webpki-roots = "1"
+xattr = "1"
+zeroize = "1"
+zstd = "0.13"

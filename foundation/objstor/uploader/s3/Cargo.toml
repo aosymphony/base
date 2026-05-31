@@ -1,0 +1,26 @@
+[package]
+name = "foundation-objstor-uploader-s3"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — generic S3-compatible bucket uploader. Inverse of walker-s3: takes UploadSource entries and PUTs them to a bucket. Hand-rolled AWS Sig v4 over reqwest::blocking; works against AWS S3, FlashBlade S3, Pacific S3, MinIO."
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "foundation_objstor_uploader_s3"
+path = "src/lib.rs"
+
+[dependencies]
+chrono = { workspace = true, features = ["serde"] }
+hex.workspace = true
+hmac.workspace = true
+reqwest = { workspace = true, default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { workspace = true, features = ["derive"] }
+sha2.workspace = true
+thiserror = "2"
+url.workspace = true
+
+[dev-dependencies]
+mockito.workspace = true
+serde_json = "1"

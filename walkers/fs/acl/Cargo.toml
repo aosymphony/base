@@ -1,0 +1,13 @@
+[package]
+name = "walkers-fs-acl"
+version.workspace = true
+edition.workspace = true
+description = "AO Platform — walkers/fs ACL parsing: NT/Windows security descriptors (SMB/CIFS/NTFS), with POSIX and NFSv4 ACL support to follow."
+
+[lib]
+name = "walkers_fs_acl"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+bitflags = { workspace = true, features = ["serde"] }

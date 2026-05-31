@@ -1,0 +1,16 @@
+[package]
+name = "ir-petri"
+version.workspace = true
+edition.workspace = true
+description = "AO Platform — Petri-net workflow IR: execution-free Petri net definition types (places / transitions / arcs / tokens)."
+
+[lib]
+name = "ir_petri"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = "1"
+serde_yaml.workspace = true
+uuid = { version = "1", features = ["v4"] }
+thiserror = "2"

@@ -1,0 +1,22 @@
+[package]
+name = "foundation-compress"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — compression library (zstd, lz4, gzip) for backup data, archive containers, and network transfer"
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "foundation_compress"
+path = "src/lib.rs"
+
+[dependencies]
+flate2.workspace = true
+lz4_flex.workspace = true
+serde = { workspace = true, features = ["derive"] }
+thiserror = "2"
+zstd.workspace = true
+
+[dev-dependencies]
+serde_json = "1"

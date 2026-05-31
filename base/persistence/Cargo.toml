@@ -1,0 +1,23 @@
+[package]
+name = "base-persistence"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — uniform configurable persistence layer. PersistenceMode + Backend types + per-package per-mode default factory consumed by every product/utility's persistence config."
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "base_persistence"
+path = "src/lib.rs"
+
+[dependencies]
+# Core serialization — config blocks ride on serde
+serde = { workspace = true, features = ["derive"] }
+
+# Error handling
+thiserror = "2"
+
+[dev-dependencies]
+serde_json = "1"
+toml.workspace = true

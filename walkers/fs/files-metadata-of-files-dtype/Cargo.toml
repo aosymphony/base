@@ -1,0 +1,20 @@
+[package]
+name = "walker-files-metadata-of-files-dtype"
+version.workspace = true
+edition.workspace = true
+description = "AO Platform — walker: files + d_type → files + metadata. The stat pass — enriches directory entries with metadata. dsc's discover stage; fans out via buffer_unordered."
+
+[lib]
+name = "walker_files_metadata_of_files_dtype"
+path = "src/lib.rs"
+
+[dependencies]
+walkers-fs-core = { path = "../core" }
+walkers-fs-acl = { path = "../acl" }
+walkers-fs-fsmeta = { path = "../fsmeta" }
+futures.workspace = true
+tokio = { workspace = true, features = ["rt", "macros"] }
+xattr.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
