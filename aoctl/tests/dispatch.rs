@@ -195,7 +195,16 @@ fn plugin_list_enumerates_binaries_across_sources() {
     // binary concurrently.
     let isolated = TempDir::new().unwrap();
     let aoctl_copy = isolated.path().join("aoctl");
-    fs::hard_link(aoctl_bin(), &aoctl_copy).expect("hard-link aoctl");
+    // Hard-link to dodge the ETXTBSY race; but fall back to copy when the
+    // temp dir is on a different filesystem than the build tree (hard links
+    // can't cross devices). A copy is a separate inode, so no busy race.
+    if let Err(e) = fs::hard_link(aoctl_bin(), &aoctl_copy) {
+        if e.kind() == std::io::ErrorKind::CrossesDevices {
+            fs::copy(aoctl_bin(), &aoctl_copy).expect("copy aoctl (cross-device fallback)");
+        } else {
+            panic!("hard-link aoctl: {e}");
+        }
+    }
 
     let out = run_aoctl_at(
         &aoctl_copy,
