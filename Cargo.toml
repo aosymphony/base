@@ -1,5 +1,5 @@
 # Standalone workspace for the AO shared substrate (ao-base):
-# foundation + ir + base + walkers + aoctl (systems split out to ao-sys).
+# foundation + base + walkers + aoctl (systems split to ao-sys, ir to ao-ir).
 # Split out of the ao-work monorepo.
 # Pure floor: ZERO cross-repo dependencies (the 2 aip-pack-coupled objstor
 # walkers moved to ao-etr). Sits at the bottom alongside ao-aip.
@@ -31,13 +31,8 @@ members = [
     "foundation/snap-diff",
     "foundation/snapshot",
     "foundation/transfer-quic",
-    "ir/bpms",
-    "ir/dg",
-    "ir/mft",
-    "ir/obs",
-    "ir/pct",
-    "ir/petri",
-    "ir/stor",
+    # ir/* extracted to the ao-ir repo 2026-05-31 (coherent cluster used by only
+    # 5 of 15 workspaces — no longer belongs in the universal floor).
     # aoctl — kubectl-style umbrella CLI dispatcher (zero product deps; only
     # base-cli-common). Shared infra that all product plugins link against.
     "aoctl",
