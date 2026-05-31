@@ -1,53 +1,22 @@
-# Standalone workspace for the AO shared substrate (ao-base):
-# foundation + base + walkers + aoctl (systems split to ao-sys, ir to ao-ir).
+# Standalone workspace for the AO runtime substrate (ao-base):
+# base/{cli-common,persistence,profile,registry} + aoctl.
+# (systems→ao-sys, ir→ao-ir, foundation+walkers→ao-foundation, all 2026-05-31.)
 # Split out of the ao-work monorepo.
 # Pure floor: ZERO cross-repo dependencies (the 2 aip-pack-coupled objstor
 # walkers moved to ao-etr). Sits at the bottom alongside ao-aip.
 [workspace]
 resolver = "2"
 members = [
-    "base/cli-common",
-    "base/persistence",
-    "base/profile",
-    "base/registry",
-    "foundation/asset",
-    "foundation/asset-graph",
-    "foundation/catalog",
-    "foundation/compress",
-    "foundation/crypto",
-    "foundation/http/runner",
-    "foundation/http/runner-reqwest",
-    "foundation/kv/embedded",
-    "foundation/kv/store",
-    "foundation/kv/tikv",
-    "foundation/manifest",
-    "foundation/ndmp",
-    "foundation/objstor/uploader/azure-blob",
-    "foundation/objstor/uploader/s3",
-    "foundation/observability",
-    "foundation/observability-metrics",
-    "foundation/rbac",
-    "foundation/request-store",
-    "foundation/snap-diff",
-    "foundation/snapshot",
-    "foundation/transfer-quic",
-    # ir/* extracted to the ao-ir repo 2026-05-31 (coherent cluster used by only
-    # 5 of 15 workspaces — no longer belongs in the universal floor).
+    "cli-common",
+    "persistence",
+    "profile",
+    "registry",
+    # foundation/* and walkers/* extracted to the ao-foundation repo 2026-05-31
+    # (the domain layer; ao-base is now the runtime substrate). ir/* went to
+    # ao-ir earlier the same day.
     # aoctl — kubectl-style umbrella CLI dispatcher (zero product deps; only
     # base-cli-common). Shared infra that all product plugins link against.
     "aoctl",
-    # walkers — composable async-Stream enumeration primitives (folded in from
-    # the former ao-walkers repo; depends only on foundation, also in this repo).
-    "walkers/fs/acl",
-    "walkers/fs/core",
-    "walkers/fs/files-content-of-files-dtype",
-    "walkers/fs/files-content-stream-of-files-dtype",
-    "walkers/fs/files-dtype-of-filesystem",
-    "walkers/fs/files-metadata-of-files-dtype",
-    "walkers/fs/filesystems-of-server",
-    "walkers/fs/filesystems-of-storage",
-    "walkers/fs/fsmeta",
-    "walkers/fs/objects-of-object-storage",
 ]
 
 [workspace.package]

@@ -16,7 +16,7 @@ name = "aoctl"
 path = "src/bin/aoctl.rs"
 
 [dependencies]
-base-cli-common = { path = "../base/cli-common" }
+base-cli-common = { path = "../cli-common" }
 serde_json = "1"
 
 [dev-dependencies]
