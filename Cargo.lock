@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "aoctl"
-version = "0.2.1"
+version = "0.2.3"
 dependencies = [
  "base-cli-common",
  "serde_json",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "base-cli-common"
-version = "0.2.1"
+version = "0.2.3"
 dependencies = [
  "base-registry",
  "clap",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "base-persistence"
-version = "0.2.1"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_json",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "base-profile"
-version = "0.2.1"
+version = "0.2.3"
 dependencies = [
  "dirs",
  "serde",
@@ -98,7 +98,7 @@ dependencies = [
 
 [[package]]
 name = "base-registry"
-version = "0.2.1"
+version = "0.2.3"
 dependencies = [
  "serde",
  "serde_yaml",
