@@ -578,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn foundation_local_defaults_to_redb() {
+    fn fdn_local_defaults_to_redb() {
         assert_eq!(
             default_kind(PackageId::Foundation, PersistenceMode::Local),
             Some(BackendKind::Redb)

@@ -28,12 +28,12 @@
 //!
 //! ```ignore
 //! use base_persistence::{Backend, BackendKind, BackendFactory};
-//! use foundation_kv_embedded::EmbeddedKv;
+//! use fdn_kv_embedded::EmbeddedKv;
 //!
 //! pub struct EmbeddedKvFactory;
 //!
 //! impl BackendFactory<EmbeddedKv> for EmbeddedKvFactory {
-//!     type Error = foundation_kv_embedded::OpenError;
+//!     type Error = fdn_kv_embedded::OpenError;
 //!     fn supports(&self, kind: BackendKind) -> bool {
 //!         matches!(kind, BackendKind::Redb | BackendKind::RocksDb | BackendKind::File)
 //!     }
@@ -42,7 +42,7 @@
 //!             Backend::Redb { path } => EmbeddedKv::open_redb(path),
 //!             Backend::RocksDb { path } => EmbeddedKv::open_rocksdb(path),
 //!             Backend::File { path } => EmbeddedKv::open_file(path),
-//!             _ => Err(foundation_kv_embedded::OpenError::UnsupportedKind(backend.kind())),
+//!             _ => Err(fdn_kv_embedded::OpenError::UnsupportedKind(backend.kind())),
 //!         }
 //!     }
 //! }
