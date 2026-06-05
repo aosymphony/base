@@ -3,6 +3,8 @@
 The bottom layer every AO product builds on. Split out of the `ao-work`
 monorepo as a self-contained repo with **no cross-repo dependencies**.
 
+> **Foundation library** · surfaces: **library** (+ the `aoctl` harness)
+
 ## Layout
 
 ```
