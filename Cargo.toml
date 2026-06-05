@@ -25,6 +25,7 @@ edition      = "2021"
 rust-version = "1.94.1"
 license      = "Proprietary"
 authors      = ["AOmation GmbH <info@aomation.de>"]
+readme       = "README.md"
 
 [workspace.dependencies]
 aes-gcm = "0.10"
