@@ -53,15 +53,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aoctl"
-version = "0.2.3"
-dependencies = [
- "base-cli-common",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
 name = "base-cli-common"
 version = "0.2.3"
 dependencies = [

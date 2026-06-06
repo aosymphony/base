@@ -1,6 +1,7 @@
 # Standalone workspace for the AO runtime substrate (ao-base):
-# base/{cli-common,persistence,profile,registry} + aoctl.
-# (systems→ao-sys, ir→ao-ir, foundation+walkers→ao-fdn, all 2026-05-31.)
+# base/{cli-common,persistence,profile,registry}.
+# (systems→ao-sys, ir→ao-ir, foundation+walkers→ao-fdn, all 2026-05-31;
+#  aoctl → ao-ctl 2026-06-06.)
 # Split out of the ao-work monorepo.
 # Pure floor: ZERO cross-repo dependencies (the 2 aip-pack-coupled objstor
 # walkers moved to ao-etr). Sits at the bottom alongside ao-aip.
@@ -13,10 +14,8 @@ members = [
     "registry",
     # foundation/* and walkers/* extracted to the ao-fdn repo 2026-05-31
     # (the domain layer; ao-base is now the runtime substrate). ir/* went to
-    # ao-ir earlier the same day.
-    # aoctl — kubectl-style umbrella CLI dispatcher (zero product deps; only
-    # base-cli-common). Shared infra that all product plugins link against.
-    "aoctl",
+    # ao-ir earlier the same day. aoctl (the family executor) was split to
+    # the ao-ctl repo 2026-06-06 — base is now a pure Library.
 ]
 
 [workspace.package]
