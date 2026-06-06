@@ -32,8 +32,13 @@ ao-base/
 │                   $AO_PROFILE resolution, indirect secret resolution
 ├── registry/      base-registry — per-deployment vendor/engine/variant
 │                   catalogue + per-entry capability flags
+├── scripts/       gen-docs.sh — cargo doc
+├── Makefile       build / test / doc / fmt / clippy
 └── Cargo.toml     workspace
 ```
+
+Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
+(a Library: no `cli/`, `deploy/`, or man pages).
 
 | Crate | Role |
 |---|---|
