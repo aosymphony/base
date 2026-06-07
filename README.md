@@ -47,7 +47,7 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 | `base-profile` | profile-based config + indirect secret resolution |
 | `base-registry` | vendor/engine/variant registry + capability flags |
 
-The `foundation/` + `walkers/` domain layer was split out to **ao-fnd**,
+The `foundation/` + `walkers/` domain layer was split out to **ao-fdn**,
 the migration IR family to **ao-ir**, and the per-product vocabulary to
 **ao-sys** (all 2026-05-31); the AIP archive format lives in **ao-aip**
 (the other floor). `ao-base` is now purely the runtime substrate.
