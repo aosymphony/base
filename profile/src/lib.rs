@@ -5,7 +5,7 @@
 //! keyring references — never by storing the secret in the config.
 //!
 //! This is the "keep credentials out of shell history and out of
-//! git" foundation that every AO CLI plugin (`aoctl-obs`,
+//! git" fdn that every AO CLI plugin (`aoctl-obs`,
 //! `aoctl-mft`, future `aoctl-pct`, etc.) uses to pick up
 //! deployment-scoped settings.
 //!

@@ -47,7 +47,7 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 | `base-profile` | profile-based config + indirect secret resolution |
 | `base-registry` | vendor/engine/variant registry + capability flags |
 
-The `foundation/` + `walkers/` domain layer was split out to **ao-fdn**,
+The `fdn/` + `walkers/` domain layer was split out to **ao-fdn**,
 the migration IR family to **ao-ir**, and the per-product vocabulary to
 **ao-sys** (all 2026-05-31); the AIP archive format lives in **ao-aip**
 (the other floor). `ao-base` is now purely the runtime substrate.
@@ -58,7 +58,7 @@ the migration IR family to **ao-ir**, and the per-product vocabulary to
   polyrepo; every crate depends only on sibling `base-*` crates and
   crates.io.
 - **Depended on by:** the family executor `ao-ctl` (for `base-cli-common`),
-  and the products that build their CLIs on the substrate — `ao-wge`,
+  and the products that build their CLIs on the substrate — `ao-wfe`,
   `ao-mft`, `ao-obs`, `ao-cut`, `ao-tfm`, `ao-emt`, `ao-etr`, `ao-dsc`,
   `ao-pct`, `ao-mig`.
 

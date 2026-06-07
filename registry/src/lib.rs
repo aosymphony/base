@@ -54,7 +54,7 @@ pub enum KnownCapability {
     /// touched by the platform — e.g. for paper-trail / audit-only
     /// migrations).
     Migratable,
-    /// `wge` can drive workflows targeting this entry.
+    /// `wfe` can drive workflows targeting this entry.
     Orchestratable,
 }
 

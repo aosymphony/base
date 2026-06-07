@@ -169,12 +169,12 @@ fn package_dir(p: PackageId) -> &'static str {
         PackageId::Mig => "mig",
         PackageId::Obs => "obs",
         PackageId::Pct => "pct",
-        PackageId::Wge => "wge",
+        PackageId::Wfe => "wfe",
         PackageId::Aip => "aip",
         PackageId::Emit => "emit",
         PackageId::Etr => "etr",
         PackageId::Exec => "exec",
-        PackageId::Foundation => "foundation",
+        PackageId::Fdn => "fdn",
         PackageId::Objstor => "objstor",
         PackageId::Orc => "orc",
         PackageId::Snap => "snap",
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn resolve_backend_path_preserves_non_path_backends() {
         let b = Backend::Postgres { url: "postgresql://x@h/d".into() };
-        let resolved = resolve_backend_path(b.clone(), PackageId::Wge, None);
+        let resolved = resolve_backend_path(b.clone(), PackageId::Wfe, None);
         assert_eq!(resolved, b);
     }
 

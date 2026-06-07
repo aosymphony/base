@@ -8,7 +8,7 @@
 //! operator override, and instantiates the actual backend from
 //! whatever wire-level driver crates the workspace ships.
 //!
-//! See [`crates/foundation/docs/base-persistence.md`] for
+//! See [`crates/fdn/docs/base-persistence.md`] for
 //! the cross-cutting reference covering all backends, the per-
 //! package cheat-sheet, and operator decision support. This crate
 //! is the *type vocabulary* counterpart of that doc.
@@ -24,7 +24,7 @@
 //! - [`PersistenceConfig`] — the `[persistence]` config block
 //!   every product / utility consumes from operator config.
 //! - [`default_kind`] — the per-package per-mode default backend
-//!   factory, encoding the cheat-sheet from the foundation doc.
+//!   factory, encoding the cheat-sheet from the fdn doc.
 //! - [`xdg`] module — XDG-aware path resolution helpers
 //!   ([`xdg::xdg_config_path`], [`xdg::xdg_data_path`],
 //!   [`xdg::resolve_backend_path`], [`xdg::xdg_config_path_or`])
@@ -55,7 +55,7 @@
 //! - Per-product wire-up: replace the existing ad-hoc config
 //!   structs with this crate's [`PersistenceConfig`].
 //! - Per-backend driver factories: a `BackendFactory` trait that
-//!   each driver crate (kv-embedded, kv-tikv, wge-persist's
+//!   each driver crate (kv-embedded, kv-tikv, wfe-persist's
 //!   PostgresBackend, etc.) implements.
 //! - XDG-aware path resolution helpers for the path-bearing
 //!   variants.
@@ -157,13 +157,13 @@ pub enum PackageId {
     Mig,
     Obs,
     Pct,
-    Wge,
+    Wfe,
     // ── Utilities (8) ───────────────────────────────────────────
     Aip,
     Emit,
     Etr,
     Exec,
-    Foundation,
+    Fdn,
     Objstor,
     Orc,
     Snap,
@@ -174,9 +174,9 @@ impl PackageId {
     pub const fn all() -> [PackageId; 14] {
         [
             PackageId::Dsc, PackageId::Mft, PackageId::Mig,
-            PackageId::Obs, PackageId::Pct, PackageId::Wge,
+            PackageId::Obs, PackageId::Pct, PackageId::Wfe,
             PackageId::Aip, PackageId::Emit, PackageId::Etr,
-            PackageId::Exec, PackageId::Foundation,
+            PackageId::Exec, PackageId::Fdn,
             PackageId::Objstor, PackageId::Orc, PackageId::Snap,
         ]
     }
@@ -450,9 +450,9 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
         (P::Pct, M::Distributed) => B::S3,             // AIP packages on S3-compatible
         (P::Pct, M::Clustered)   => B::S3,
 
-        (P::Wge, M::Local)       => B::File,           // JSON snapshot
-        (P::Wge, M::Distributed) => B::Postgres,
-        (P::Wge, M::Clustered)   => B::Postgres,
+        (P::Wfe, M::Local)       => B::File,           // JSON snapshot
+        (P::Wfe, M::Distributed) => B::Postgres,
+        (P::Wfe, M::Clustered)   => B::Postgres,
 
         // ── Utilities with state ────────────────────────────────
         (P::Aip, M::Local)       => B::File,           // PosixStorage
@@ -463,9 +463,9 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
         (P::Etr, M::Distributed) => B::S3,
         (P::Etr, M::Clustered)   => B::S3,
 
-        (P::Foundation, M::Local)       => B::Redb,    // kv embedded
-        (P::Foundation, M::Distributed) => B::Tikv,
-        (P::Foundation, M::Clustered)   => B::Tikv,
+        (P::Fdn, M::Local)       => B::Redb,    // kv embedded
+        (P::Fdn, M::Distributed) => B::Tikv,
+        (P::Fdn, M::Clustered)   => B::Tikv,
 
         // Stateless utilities handled above; in_memory handled above.
         _ => return None,
@@ -530,17 +530,17 @@ mod tests {
     }
 
     #[test]
-    fn wge_local_defaults_to_file() {
+    fn wfe_local_defaults_to_file() {
         assert_eq!(
-            default_kind(PackageId::Wge, PersistenceMode::Local),
+            default_kind(PackageId::Wfe, PersistenceMode::Local),
             Some(BackendKind::File)
         );
     }
 
     #[test]
-    fn wge_distributed_defaults_to_postgres() {
+    fn wfe_distributed_defaults_to_postgres() {
         assert_eq!(
-            default_kind(PackageId::Wge, PersistenceMode::Distributed),
+            default_kind(PackageId::Wfe, PersistenceMode::Distributed),
             Some(BackendKind::Postgres)
         );
     }
@@ -580,7 +580,7 @@ mod tests {
     #[test]
     fn fdn_local_defaults_to_redb() {
         assert_eq!(
-            default_kind(PackageId::Foundation, PersistenceMode::Local),
+            default_kind(PackageId::Fdn, PersistenceMode::Local),
             Some(BackendKind::Redb)
         );
     }

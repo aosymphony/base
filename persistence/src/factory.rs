@@ -12,7 +12,7 @@
 //! |----------------------|-------------------------|
 //! | `kv-embedded`        | `Box<dyn KvStore>` (redb-backed)  |
 //! | `kv-tikv`            | `Box<dyn KvStore>` (TiKV-backed)  |
-//! | `wge-persist`        | `Arc<PostgresBackend>` (sqlx pool, when Phase 2 lands)  |
+//! | `wfe-persist`        | `Arc<PostgresBackend>` (sqlx pool, when Phase 2 lands)  |
 //! | (future) `obs-store` | `GreptimeClient`        |
 //!
 //! The trait is parameterised by the output type so each driver
