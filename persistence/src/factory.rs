@@ -12,8 +12,8 @@
 //! |----------------------|-------------------------|
 //! | `kv-embedded`        | `Box<dyn KvStore>` (redb-backed)  |
 //! | `kv-tikv`            | `Box<dyn KvStore>` (TiKV-backed)  |
-//! | `wfe-persist`        | `Arc<PostgresBackend>` (sqlx pool, when Phase 2 lands)  |
-//! | (future) `obs-store` | `GreptimeClient`        |
+//! | `wfen-persist`        | `Arc<PostgresBackend>` (sqlx pool, when Phase 2 lands)  |
+//! | (future) `obsy-store` | `GreptimeClient`        |
 //!
 //! The trait is parameterised by the output type so each driver
 //! gets to keep its own concrete shape; consumers that want to
@@ -28,12 +28,12 @@
 //!
 //! ```ignore
 //! use base_persistence::{Backend, BackendKind, BackendFactory};
-//! use fdn_kv_embedded::EmbeddedKv;
+//! use fndn_kv_embedded::EmbeddedKv;
 //!
 //! pub struct EmbeddedKvFactory;
 //!
 //! impl BackendFactory<EmbeddedKv> for EmbeddedKvFactory {
-//!     type Error = fdn_kv_embedded::OpenError;
+//!     type Error = fndn_kv_embedded::OpenError;
 //!     fn supports(&self, kind: BackendKind) -> bool {
 //!         matches!(kind, BackendKind::Redb | BackendKind::RocksDb | BackendKind::File)
 //!     }
@@ -42,7 +42,7 @@
 //!             Backend::Redb { path } => EmbeddedKv::open_redb(path),
 //!             Backend::RocksDb { path } => EmbeddedKv::open_rocksdb(path),
 //!             Backend::File { path } => EmbeddedKv::open_file(path),
-//!             _ => Err(fdn_kv_embedded::OpenError::UnsupportedKind(backend.kind())),
+//!             _ => Err(fndn_kv_embedded::OpenError::UnsupportedKind(backend.kind())),
 //!         }
 //!     }
 //! }

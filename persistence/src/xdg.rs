@@ -17,7 +17,7 @@
 //!
 //! - **Config-style stores** (policy YAMLs, plan YAMLs, profile
 //!   manifests, dashboards) → `$XDG_CONFIG_HOME/aomation/<package>/<sub>`
-//! - **Data-style stores** (asset graphs, AIP packages, KV files)
+//! - **Data-style stores** (asset graphs, AOIP packages, KV files)
 //!   → `$XDG_DATA_HOME/aomation/<package>/<sub>` would be more
 //!   correct per the spec, but the current AO convention is to put
 //!   data under `$XDG_CONFIG_HOME` too. This module preserves
@@ -60,15 +60,15 @@ use std::path::Path;
 /// without HOME, mostly tests).
 ///
 /// `package` is rendered as the snake_case form of the variant
-/// (e.g. `PackageId::Pct` → "pct").
+/// (e.g. `PackageId::Prot` → "prot").
 ///
 /// Examples
 ///
 /// ```
 /// # use base_persistence::{PackageId, xdg::xdg_config_path};
-/// // $XDG_CONFIG_HOME=/home/op/.config + Pct + "policies"
-/// // → /home/op/.config/aomation/pct/policies
-/// let p = xdg_config_path(PackageId::Pct, Some("policies"));
+/// // $XDG_CONFIG_HOME=/home/op/.config + Prot + "policies"
+/// // → /home/op/.config/aomation/prot/policies
+/// let p = xdg_config_path(PackageId::Prot, Some("policies"));
 /// # let _ = p;
 /// ```
 pub fn xdg_config_path(package: PackageId, sub: Option<&str>) -> PathBuf {
@@ -91,7 +91,7 @@ pub fn xdg_config_path(package: PackageId, sub: Option<&str>) -> PathBuf {
 /// is `./aomation/<package>/<sub>` (CWD-relative).
 ///
 /// Use for stateful data that survives reboots (KV files, asset
-/// stores, AIP packages) per the strict XDG spec. The current AO
+/// stores, AOIP packages) per the strict XDG spec. The current AO
 /// convention puts most stores under `$XDG_CONFIG_HOME` instead;
 /// this helper exists for when that convention is revisited.
 pub fn xdg_data_path(package: PackageId, sub: Option<&str>) -> PathBuf {
@@ -148,8 +148,8 @@ pub fn resolve_backend_path(backend: Backend, package: PackageId, sub: Option<&s
 /// # use std::path::PathBuf;
 /// # use base_persistence::{PackageId, xdg::xdg_config_path_or};
 /// // Operator set `--policy-store /srv/foo` → /srv/foo
-/// // Operator did NOT set it → XDG default for pct/policies
-/// let p = xdg_config_path_or(Some(PathBuf::from("/srv/foo")), PackageId::Pct, Some("policies"));
+/// // Operator did NOT set it → XDG default for prot/policies
+/// let p = xdg_config_path_or(Some(PathBuf::from("/srv/foo")), PackageId::Prot, Some("policies"));
 /// assert_eq!(p, PathBuf::from("/srv/foo"));
 /// ```
 pub fn xdg_config_path_or(
@@ -164,17 +164,17 @@ pub fn xdg_config_path_or(
 /// matches the package-name convention in the workspace.
 fn package_dir(p: PackageId) -> &'static str {
     match p {
-        PackageId::Dsc => "dsc",
-        PackageId::Mft => "mft",
-        PackageId::Mig => "mig",
-        PackageId::Obs => "obs",
-        PackageId::Pct => "pct",
-        PackageId::Wfe => "wfe",
-        PackageId::Aip => "aip",
+        PackageId::Disc => "disc",
+        PackageId::Mftr => "mftr",
+        PackageId::Migr => "migr",
+        PackageId::Obsy => "obsy",
+        PackageId::Prot => "prot",
+        PackageId::Wfen => "wfen",
+        PackageId::Aoip => "aoip",
         PackageId::Emit => "emit",
-        PackageId::Etr => "etr",
+        PackageId::Extr => "extr",
         PackageId::Exec => "exec",
-        PackageId::Fdn => "fdn",
+        PackageId::Fndn => "fndn",
         PackageId::Objstor => "objstor",
         PackageId::Orc => "orc",
         PackageId::Snap => "snap",
@@ -210,10 +210,10 @@ mod tests {
         let p = xdg_config_path_with_env(
             Path::new("/home/op"),
             Some(Path::new("/etc/ao-config")),
-            PackageId::Pct,
+            PackageId::Prot,
             Some("policies"),
         );
-        assert_eq!(p, PathBuf::from("/etc/ao-config/aomation/pct/policies"));
+        assert_eq!(p, PathBuf::from("/etc/ao-config/aomation/prot/policies"));
     }
 
     #[test]
@@ -221,10 +221,10 @@ mod tests {
         let p = xdg_config_path_with_env(
             Path::new("/home/op"),
             None,
-            PackageId::Mig,
+            PackageId::Migr,
             Some("plans"),
         );
-        assert_eq!(p, PathBuf::from("/home/op/.config/aomation/mig/plans"));
+        assert_eq!(p, PathBuf::from("/home/op/.config/aomation/migr/plans"));
     }
 
     #[test]
@@ -232,10 +232,10 @@ mod tests {
         let p = xdg_config_path_with_env(
             Path::new("/home/op"),
             None,
-            PackageId::Mft,
+            PackageId::Mftr,
             None,
         );
-        assert_eq!(p, PathBuf::from("/home/op/.config/aomation/mft"));
+        assert_eq!(p, PathBuf::from("/home/op/.config/aomation/mftr"));
     }
 
     #[test]
@@ -251,10 +251,10 @@ mod tests {
     #[test]
     fn resolve_backend_path_substitutes_empty_file_path() {
         let b = Backend::File { path: PathBuf::new() };
-        let resolved = resolve_backend_path(b, PackageId::Pct, Some("policies"));
+        let resolved = resolve_backend_path(b, PackageId::Prot, Some("policies"));
         match resolved {
             Backend::File { path } => {
-                assert!(path.ends_with("aomation/pct/policies"),
+                assert!(path.ends_with("aomation/prot/policies"),
                     "expected XDG default, got {}", path.display());
             }
             other => panic!("expected File, got {other:?}"),
@@ -264,11 +264,11 @@ mod tests {
     #[test]
     fn resolve_backend_path_substitutes_relative_path() {
         let b = Backend::Redb { path: PathBuf::from("relative/path.redb") };
-        let resolved = resolve_backend_path(b, PackageId::Mft, None);
+        let resolved = resolve_backend_path(b, PackageId::Mftr, None);
         match resolved {
             Backend::Redb { path } => {
                 assert!(path.is_absolute() || path.starts_with(".") ||
-                    path.to_string_lossy().contains("aomation/mft"),
+                    path.to_string_lossy().contains("aomation/mftr"),
                     "expected XDG default, got {}", path.display());
             }
             other => panic!("expected Redb, got {other:?}"),
@@ -278,7 +278,7 @@ mod tests {
     #[test]
     fn resolve_backend_path_preserves_absolute_paths() {
         let b = Backend::File { path: PathBuf::from("/srv/explicit/store") };
-        let resolved = resolve_backend_path(b, PackageId::Pct, Some("policies"));
+        let resolved = resolve_backend_path(b, PackageId::Prot, Some("policies"));
         match resolved {
             Backend::File { path } => {
                 assert_eq!(path, PathBuf::from("/srv/explicit/store"));
@@ -290,7 +290,7 @@ mod tests {
     #[test]
     fn resolve_backend_path_preserves_non_path_backends() {
         let b = Backend::Postgres { url: "postgresql://x@h/d".into() };
-        let resolved = resolve_backend_path(b.clone(), PackageId::Wfe, None);
+        let resolved = resolve_backend_path(b.clone(), PackageId::Wfen, None);
         assert_eq!(resolved, b);
     }
 
@@ -298,7 +298,7 @@ mod tests {
     fn xdg_config_path_or_explicit_wins() {
         let p = xdg_config_path_or(
             Some(PathBuf::from("/explicit/path")),
-            PackageId::Pct,
+            PackageId::Prot,
             Some("policies"),
         );
         assert_eq!(p, PathBuf::from("/explicit/path"));
@@ -306,10 +306,10 @@ mod tests {
 
     #[test]
     fn xdg_config_path_or_uses_xdg_when_unset() {
-        let p = xdg_config_path_or(None, PackageId::Pct, Some("policies"));
+        let p = xdg_config_path_or(None, PackageId::Prot, Some("policies"));
         // Just verify the path ends correctly; the absolute prefix
         // depends on the test env.
-        assert!(p.ends_with("aomation/pct/policies"),
+        assert!(p.ends_with("aomation/prot/policies"),
             "expected XDG default, got {}", p.display());
     }
 }

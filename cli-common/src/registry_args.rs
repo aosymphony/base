@@ -7,7 +7,7 @@
 //!
 //! Each `Registry` is named (`vendors`, `db_engines`,
 //! `transfer_protocols`, ...) and the loader expects ONE registry
-//! per file. CLIs that need multiple registries (e.g. `aoctl-mig`
+//! per file. CLIs that need multiple registries (e.g. `aoctl-migr`
 //! gates VendorId AND SchedulingEngine) accept multiple
 //! `--registry-config` paths and look up by name.
 

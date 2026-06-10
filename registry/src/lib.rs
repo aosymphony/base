@@ -3,8 +3,8 @@
 //! Many AO IR enums (`VendorId`, `DatabaseEngine`, `FilesystemType`,
 //! `StorageArrayVendor`, `SchedulingEngine`) define the universe of
 //! built-in entries. *Which* of those entries are actually enabled in
-//! a given deployment — and *what they can do* (discoverable in dsc,
-//! extractable in etr, emittable in emit, ...) — varies per customer.
+//! a given deployment — and *what they can do* (discoverable in disc,
+//! extractable in extr, emittable in emit, ...) — varies per customer.
 //!
 //! `Registry<T>` is the runtime-loaded catalogue that answers those
 //! questions. It is built around three primitives:
@@ -37,24 +37,24 @@ pub enum Capability {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KnownCapability {
-    /// `dsc` can discover assets of this entry's kind.
+    /// `disc` can discover assets of this entry's kind.
     Discoverable,
-    /// `etr` can extract migration IR from a live system of this kind.
+    /// `extr` can extract migration IR from a live system of this kind.
     Extractable,
     /// `emit` (any product's emit layer) can produce output for this
     /// entry as a target.
     Emittable,
-    /// `pct` can take/restore protection backups for this entry.
+    /// `prot` can take/restore protection backups for this entry.
     Protectable,
-    /// `mft` can move data into / out of this entry.
+    /// `mftr` can move data into / out of this entry.
     Transferable,
-    /// `mig` is willing to *plan* migrations involving this entry
+    /// `migr` is willing to *plan* migrations involving this entry
     /// (often equal to `Extractable | Emittable` but tracked
     /// separately so an entry can appear in plans without being
     /// touched by the platform — e.g. for paper-trail / audit-only
     /// migrations).
     Migratable,
-    /// `wfe` can drive workflows targeting this entry.
+    /// `wfen` can drive workflows targeting this entry.
     Orchestratable,
 }
 

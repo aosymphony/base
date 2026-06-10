@@ -3,7 +3,7 @@
 Uniform configurable persistence layer — type vocabulary every AO platform product and utility uses to configure where its persistent state lives.
 
 This crate is the **skeleton** behind the directive captured in
-[`crates/fdn/docs/base-persistence.md`](../docs/base-persistence.md): every product / utility ships a `[persistence]` config block with mode-aware defaults; operators choose a deployment mode (`local`, `in_memory`, `distributed`, `clustered`) and the platform applies the right per-package default backend for that mode.
+[`crates/fndn/docs/base-persistence.md`](../docs/base-persistence.md): every product / utility ships a `[persistence]` config block with mode-aware defaults; operators choose a deployment mode (`local`, `in_memory`, `distributed`, `clustered`) and the platform applies the right per-package default backend for that mode.
 
 ## Public API
 
@@ -23,7 +23,7 @@ This crate is the **skeleton** behind the directive captured in
 ## Pending follow-up arcs
 
 - Per-product wire-up: replace existing ad-hoc config structs with this crate's `PersistenceConfig`.
-- Per-backend driver factories: a `BackendFactory` trait that each driver crate (kv-embedded, kv-tikv, wfe-persist's PostgresBackend, etc.) implements.
+- Per-backend driver factories: a `BackendFactory` trait that each driver crate (kv-embedded, kv-tikv, wfen-persist's PostgresBackend, etc.) implements.
 - XDG-aware path-resolution helpers for path-bearing variants.
 
 ## Tests

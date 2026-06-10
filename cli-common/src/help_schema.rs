@@ -12,7 +12,7 @@
 //!
 //! ```json
 //! {
-//!   "name": "aoctl-obs",
+//!   "name": "aoctl-obsy",
 //!   "version": "0.2.0",
 //!   "description": "AO Platform — observability manifest CLI",
 //!   "commands": {
@@ -28,7 +28,7 @@
 //!     },
 //!     "dashboards": {
 //!       "path": ["dashboards"],
-//!       "description": "Manage dashboards (the Dashboard kind of obs manifest).",
+//!       "description": "Manage dashboards (the Dashboard kind of obsy manifest).",
 //!       "flags": [],
 //!       "subcommands": ["list", "get", "apply", "validate", "delete",
 //!                       "import", "export"]
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn positional_args_are_excluded_from_flags() {
-        // Positional args (e.g. `aoctl obs dashboards get <NAME>`) are
+        // Positional args (e.g. `aoctl obsy dashboards get <NAME>`) are
         // distinct from flags in agent-mode schema; we only list flags.
         let cli = Command::new("t").arg(
             Arg::new("name").help("the name").required(true),

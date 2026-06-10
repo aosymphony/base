@@ -8,7 +8,7 @@
 //! operator override, and instantiates the actual backend from
 //! whatever wire-level driver crates the workspace ships.
 //!
-//! See [`crates/fdn/docs/base-persistence.md`] for
+//! See [`crates/fndn/docs/base-persistence.md`] for
 //! the cross-cutting reference covering all backends, the per-
 //! package cheat-sheet, and operator decision support. This crate
 //! is the *type vocabulary* counterpart of that doc.
@@ -24,7 +24,7 @@
 //! - [`PersistenceConfig`] — the `[persistence]` config block
 //!   every product / utility consumes from operator config.
 //! - [`default_kind`] — the per-package per-mode default backend
-//!   factory, encoding the cheat-sheet from the fdn doc.
+//!   factory, encoding the cheat-sheet from the fndn doc.
 //! - [`xdg`] module — XDG-aware path resolution helpers
 //!   ([`xdg::xdg_config_path`], [`xdg::xdg_data_path`],
 //!   [`xdg::resolve_backend_path`], [`xdg::xdg_config_path_or`])
@@ -55,7 +55,7 @@
 //! - Per-product wire-up: replace the existing ad-hoc config
 //!   structs with this crate's [`PersistenceConfig`].
 //! - Per-backend driver factories: a `BackendFactory` trait that
-//!   each driver crate (kv-embedded, kv-tikv, wfe-persist's
+//!   each driver crate (kv-embedded, kv-tikv, wfen-persist's
 //!   PostgresBackend, etc.) implements.
 //! - XDG-aware path resolution helpers for the path-bearing
 //!   variants.
@@ -152,18 +152,18 @@ impl PersistenceMode {
 #[serde(rename_all = "snake_case")]
 pub enum PackageId {
     // ── Products (6) ────────────────────────────────────────────
-    Dsc,
-    Mft,
-    Mig,
-    Obs,
-    Pct,
-    Wfe,
+    Disc,
+    Mftr,
+    Migr,
+    Obsy,
+    Prot,
+    Wfen,
     // ── Utilities (8) ───────────────────────────────────────────
-    Aip,
+    Aoip,
     Emit,
-    Etr,
+    Extr,
     Exec,
-    Fdn,
+    Fndn,
     Objstor,
     Orc,
     Snap,
@@ -173,10 +173,10 @@ impl PackageId {
     /// All 14 packages.
     pub const fn all() -> [PackageId; 14] {
         [
-            PackageId::Dsc, PackageId::Mft, PackageId::Mig,
-            PackageId::Obs, PackageId::Pct, PackageId::Wfe,
-            PackageId::Aip, PackageId::Emit, PackageId::Etr,
-            PackageId::Exec, PackageId::Fdn,
+            PackageId::Disc, PackageId::Mftr, PackageId::Migr,
+            PackageId::Obsy, PackageId::Prot, PackageId::Wfen,
+            PackageId::Aoip, PackageId::Emit, PackageId::Extr,
+            PackageId::Exec, PackageId::Fndn,
             PackageId::Objstor, PackageId::Orc, PackageId::Snap,
         ]
     }
@@ -249,7 +249,7 @@ pub enum BackendKind {
     S3,
     AzureBlob,
     // ── Specialised ────────────────────────────────────────────
-    /// Time-series / observability database. obs-only.
+    /// Time-series / observability database. obsy-only.
     Greptimedb,
     /// Apache Iceberg table format (over an object store).
     /// Pairs with [`BackendKind::DataFusion`] as the query engine.
@@ -430,42 +430,42 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
 
     Some(match (package, mode) {
         // ── Products ────────────────────────────────────────────
-        (P::Dsc, M::Local)       => B::File,           // file-YAML asset store
-        (P::Dsc, M::Distributed) => B::Tikv,           // KV side; graph side is Seaweedfs
-        (P::Dsc, M::Clustered)   => B::Tikv,
+        (P::Disc, M::Local)       => B::File,           // file-YAML asset store
+        (P::Disc, M::Distributed) => B::Tikv,           // KV side; graph side is Seaweedfs
+        (P::Disc, M::Clustered)   => B::Tikv,
 
-        (P::Mft, M::Local)       => B::Redb,
-        (P::Mft, M::Distributed) => B::Tikv,
-        (P::Mft, M::Clustered)   => B::Tikv,
+        (P::Mftr, M::Local)       => B::Redb,
+        (P::Mftr, M::Distributed) => B::Tikv,
+        (P::Mftr, M::Clustered)   => B::Tikv,
 
-        (P::Mig, M::Local)       => B::File,
-        (P::Mig, M::Distributed) => B::Tikv,
-        (P::Mig, M::Clustered)   => B::Tikv,
+        (P::Migr, M::Local)       => B::File,
+        (P::Migr, M::Distributed) => B::Tikv,
+        (P::Migr, M::Clustered)   => B::Tikv,
 
-        (P::Obs, M::Local)       => B::Redb,           // catalog; ts-tier is Greptimedb
-        (P::Obs, M::Distributed) => B::Greptimedb,
-        (P::Obs, M::Clustered)   => B::Greptimedb,
+        (P::Obsy, M::Local)       => B::Redb,           // catalog; ts-tier is Greptimedb
+        (P::Obsy, M::Distributed) => B::Greptimedb,
+        (P::Obsy, M::Clustered)   => B::Greptimedb,
 
-        (P::Pct, M::Local)       => B::File,           // POSIX storage-dir
-        (P::Pct, M::Distributed) => B::S3,             // AIP packages on S3-compatible
-        (P::Pct, M::Clustered)   => B::S3,
+        (P::Prot, M::Local)       => B::File,           // POSIX storage-dir
+        (P::Prot, M::Distributed) => B::S3,             // AOIP packages on S3-compatible
+        (P::Prot, M::Clustered)   => B::S3,
 
-        (P::Wfe, M::Local)       => B::File,           // JSON snapshot
-        (P::Wfe, M::Distributed) => B::Postgres,
-        (P::Wfe, M::Clustered)   => B::Postgres,
+        (P::Wfen, M::Local)       => B::File,           // JSON snapshot
+        (P::Wfen, M::Distributed) => B::Postgres,
+        (P::Wfen, M::Clustered)   => B::Postgres,
 
         // ── Utilities with state ────────────────────────────────
-        (P::Aip, M::Local)       => B::File,           // PosixStorage
-        (P::Aip, M::Distributed) => B::S3,
-        (P::Aip, M::Clustered)   => B::S3,
+        (P::Aoip, M::Local)       => B::File,           // PosixStorage
+        (P::Aoip, M::Distributed) => B::S3,
+        (P::Aoip, M::Clustered)   => B::S3,
 
-        (P::Etr, M::Local)       => B::File,           // output dir
-        (P::Etr, M::Distributed) => B::S3,
-        (P::Etr, M::Clustered)   => B::S3,
+        (P::Extr, M::Local)       => B::File,           // output dir
+        (P::Extr, M::Distributed) => B::S3,
+        (P::Extr, M::Clustered)   => B::S3,
 
-        (P::Fdn, M::Local)       => B::Redb,    // kv embedded
-        (P::Fdn, M::Distributed) => B::Tikv,
-        (P::Fdn, M::Clustered)   => B::Tikv,
+        (P::Fndn, M::Local)       => B::Redb,    // kv embedded
+        (P::Fndn, M::Distributed) => B::Tikv,
+        (P::Fndn, M::Clustered)   => B::Tikv,
 
         // Stateless utilities handled above; in_memory handled above.
         _ => return None,
@@ -530,57 +530,57 @@ mod tests {
     }
 
     #[test]
-    fn wfe_local_defaults_to_file() {
+    fn wfen_local_defaults_to_file() {
         assert_eq!(
-            default_kind(PackageId::Wfe, PersistenceMode::Local),
+            default_kind(PackageId::Wfen, PersistenceMode::Local),
             Some(BackendKind::File)
         );
     }
 
     #[test]
-    fn wfe_distributed_defaults_to_postgres() {
+    fn wfen_distributed_defaults_to_postgres() {
         assert_eq!(
-            default_kind(PackageId::Wfe, PersistenceMode::Distributed),
+            default_kind(PackageId::Wfen, PersistenceMode::Distributed),
             Some(BackendKind::Postgres)
         );
     }
 
     #[test]
-    fn obs_local_defaults_to_redb() {
+    fn obsy_local_defaults_to_redb() {
         assert_eq!(
-            default_kind(PackageId::Obs, PersistenceMode::Local),
+            default_kind(PackageId::Obsy, PersistenceMode::Local),
             Some(BackendKind::Redb)
         );
     }
 
     #[test]
-    fn obs_distributed_defaults_to_greptimedb() {
+    fn obsy_distributed_defaults_to_greptimedb() {
         assert_eq!(
-            default_kind(PackageId::Obs, PersistenceMode::Distributed),
+            default_kind(PackageId::Obsy, PersistenceMode::Distributed),
             Some(BackendKind::Greptimedb)
         );
     }
 
     #[test]
-    fn dsc_distributed_defaults_to_tikv() {
+    fn disc_distributed_defaults_to_tikv() {
         assert_eq!(
-            default_kind(PackageId::Dsc, PersistenceMode::Distributed),
+            default_kind(PackageId::Disc, PersistenceMode::Distributed),
             Some(BackendKind::Tikv)
         );
     }
 
     #[test]
-    fn pct_distributed_defaults_to_s3() {
+    fn prot_distributed_defaults_to_s3() {
         assert_eq!(
-            default_kind(PackageId::Pct, PersistenceMode::Distributed),
+            default_kind(PackageId::Prot, PersistenceMode::Distributed),
             Some(BackendKind::S3)
         );
     }
 
     #[test]
-    fn fdn_local_defaults_to_redb() {
+    fn fndn_local_defaults_to_redb() {
         assert_eq!(
-            default_kind(PackageId::Fdn, PersistenceMode::Local),
+            default_kind(PackageId::Fndn, PersistenceMode::Local),
             Some(BackendKind::Redb)
         );
     }

@@ -2,13 +2,13 @@
 //!
 //! Builds UI deep-link URLs from a profile's `ui_base_url` plus a
 //! product + kind + namespace + name. Used by every AO plugin CLI
-//! so the URL shape stays consistent across `aoctl-obs`,
-//! `aoctl-mft`, future `aoctl-pct`, etc.
+//! so the URL shape stays consistent across `aoctl-obsy`,
+//! `aoctl-mftr`, future `aoctl-prot`, etc.
 //!
 //! ## Conventions
 //!
 //! The URL shape is `{base}/{product}/{kind}s/{namespace}/{name}`
-//! — for example `https://ao.example.de/obs/dashboards/default/mft-partner-throughput`.
+//! — for example `https://ao.example.de/obsy/dashboards/default/mftr-partner-throughput`.
 //!
 //! This matches the convention Grafana, Dash0, and Perses all use:
 //! a top-level product segment, a plural kind path, and a
@@ -20,7 +20,7 @@
 //!
 //! When the profile has no `ui_base_url` configured, [`deep_link`]
 //! returns `None` so callers can skip the "Open in UI:" line.
-//! Nothing is worse than a printed URL that's just `/obs/...`.
+//! Nothing is worse than a printed URL that's just `/obsy/...`.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 pub struct DeepLinkInput<'a> {
     /// Profile's `ui_base_url`, e.g. `"https://ao.example.de"`.
     pub ui_base_url: Option<&'a str>,
-    /// Short product code, e.g. `"obs"`, `"mft"`, `"pct"`.
+    /// Short product code, e.g. `"obsy"`, `"mftr"`, `"prot"`.
     pub product: &'a str,
     /// Resource kind in singular form, e.g. `"dashboard"`.
     /// The URL pluralises it (`dashboards`).
@@ -119,7 +119,7 @@ mod tests {
     fn input(base: Option<&'static str>) -> DeepLinkInput<'static> {
         DeepLinkInput {
             ui_base_url: base,
-            product: "obs",
+            product: "obsy",
             kind: "dashboard",
             namespace: "default",
             name: "api-latency",
@@ -129,13 +129,13 @@ mod tests {
     #[test]
     fn builds_standard_url() {
         let u = deep_link(&input(Some("https://ao.example.de"))).unwrap();
-        assert_eq!(u, "https://ao.example.de/obs/dashboards/default/api-latency");
+        assert_eq!(u, "https://ao.example.de/obsy/dashboards/default/api-latency");
     }
 
     #[test]
     fn tolerates_trailing_slash_on_base() {
         let u = deep_link(&input(Some("https://ao.example.de/"))).unwrap();
-        assert_eq!(u, "https://ao.example.de/obs/dashboards/default/api-latency");
+        assert_eq!(u, "https://ao.example.de/obsy/dashboards/default/api-latency");
     }
 
     #[test]
@@ -183,9 +183,9 @@ mod tests {
     #[test]
     fn product_segment_is_honoured() {
         let mut i = input(Some("https://ao.example.de"));
-        i.product = "mft";
+        i.product = "mftr";
         let u = deep_link(&i).unwrap();
-        assert!(u.starts_with("https://ao.example.de/mft/"));
+        assert!(u.starts_with("https://ao.example.de/mftr/"));
     }
 
     #[test]
@@ -226,12 +226,12 @@ mod tests {
         // before the pluralize_kind helper landed.
         let i = DeepLinkInput {
             ui_base_url: Some("https://ao.example.de"),
-            product: "pct",
+            product: "prot",
             kind: "policy",
             namespace: "default",
             name: "daily-etc",
         };
         let u = deep_link(&i).unwrap();
-        assert_eq!(u, "https://ao.example.de/pct/policies/default/daily-etc");
+        assert_eq!(u, "https://ao.example.de/prot/policies/default/daily-etc");
     }
 }

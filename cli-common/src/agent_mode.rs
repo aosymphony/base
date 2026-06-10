@@ -590,7 +590,7 @@ mod tests {
     fn error_emits_prose_on_human() {
         let mut buf = Vec::new();
         let err = StructuredError::new("dashboard_not_found", "no dashboard X")
-            .with_hint("try aoctl obs dashboards list")
+            .with_hint("try aoctl obsy dashboards list")
             .with_code("E404");
         emit_error_to(&mut buf, &AgentMode::HUMAN, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
@@ -603,12 +603,12 @@ mod tests {
     fn error_emits_json_on_agent() {
         let mut buf = Vec::new();
         let err = StructuredError::new("dashboard_not_found", "no dashboard X")
-            .with_hint("try aoctl obs dashboards list");
+            .with_hint("try aoctl obsy dashboards list");
         emit_error_to(&mut buf, &AgentMode::AGENT, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
         assert_eq!(parsed["error"], "dashboard_not_found");
-        assert_eq!(parsed["hint"], "try aoctl obs dashboards list");
+        assert_eq!(parsed["hint"], "try aoctl obsy dashboards list");
         // code is None → omitted in JSON due to skip_serializing_if
         assert!(parsed.get("code").is_none());
     }
