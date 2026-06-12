@@ -1,5 +1,5 @@
 # Standalone workspace for the AO runtime substrate (ao-base):
-# base/{cli-common,persistence,profile,registry}.
+# lib/{cli-common,persistence,profile,registry}.
 # (systems→ao-syst, ir→ao-ir, fndn+walkers→ao-fndn, all 2026-05-31;
 #  aoctl → ao-aoex 2026-06-06.)
 # Split out of the ao-work monorepo.
@@ -8,10 +8,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "cli-common",
-    "persistence",
-    "profile",
-    "registry",
+    "lib/cli-common",
+    "lib/persistence",
+    "lib/profile",
+    "lib/registry",
     # fndn/* and walkers/* extracted to the ao-fndn repo 2026-05-31
     # (the domain layer; ao-base is now the runtime substrate). ir/* went to
     # ao-ir earlier the same day. aoctl (the family executor) was split to
