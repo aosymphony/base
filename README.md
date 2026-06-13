@@ -7,7 +7,7 @@ product CLI needs — kubectl-style command nesting and structured errors
 profile + secret resolution (`profile`), and the vendor/engine/variant
 capability registry (`registry`). This is one of the two AO polyrepo
 floors (the other is `ao-aoip`). The `aoctl` umbrella **executor** that
-fronts the products was split out to its own repo, **`ao-ctl`**, on
+fronts the products was split out to its own repo, **`ao-aoctl`**, on
 2026-06-06; `ao-base` is now a pure library.
 
 > **Library** · surfaces: **library**
@@ -18,7 +18,7 @@ fronts the products was split out to its own repo, **`ao-ctl`**, on
   `base-persistence`, `base-profile`, `base-registry`. These are the
   substrate every product CLI and service builds on. The full stack is in
   [Layout](#layout). (The `aoctl` executor that consumes `base-cli-common`
-  lives in [`ao-ctl`](../ao-ctl).)
+  lives in [`ao-aoctl`](../ao-aoctl).)
 
 ## Layout
 
@@ -57,7 +57,7 @@ the migration IR family to **ao-ir**, and the per-product vocabulary to
 - **Depends on:** nothing cross-repo — `ao-base` is an L0 floor of the AO
   polyrepo; every crate depends only on sibling `base-*` crates and
   crates.io.
-- **Depended on by:** the family executor `ao-ctl` (for `base-cli-common`),
+- **Depended on by:** the family executor `ao-aoctl` (for `base-cli-common`),
   and the products that build their CLIs on the substrate — `ao-wfen`,
   `ao-mftr`, `ao-obsy`, `ao-cuov`, `ao-trfm`, `ao-emit`, `ao-extr`, `ao-disc`,
   `ao-prot`, `ao-migr`.
