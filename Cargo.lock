@@ -105,6 +105,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "base-storage"
+version = "0.7.32"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -1,0 +1,18 @@
+[package]
+name = "base-storage"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — shared storage foundation: filesystem-flavor / I/O-strategy hint types (and, in later phases, the Storage backend trait + object backends) used across the archive and protection layers."
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "base_storage"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
