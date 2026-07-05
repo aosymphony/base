@@ -60,7 +60,7 @@ checksum = "7f202df86484c868dbad7eaa557ef785d5c66295e41b460ef922eca0723b842c"
 
 [[package]]
 name = "base-cli-common"
-version = "0.7.39"
+version = "1.0.0"
 dependencies = [
  "base-registry",
  "clap",
@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "base-persistence"
-version = "0.7.39"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "base-profile"
-version = "0.7.39"
+version = "1.0.0"
 dependencies = [
  "dirs",
  "serde",
@@ -95,7 +95,7 @@ dependencies = [
 
 [[package]]
 name = "base-registry"
-version = "0.7.39"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_yaml",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "base-storage"
-version = "0.7.39"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
