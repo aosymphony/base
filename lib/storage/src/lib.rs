@@ -1,7 +1,7 @@
 //! Shared storage foundation for the AO platform.
 //!
 //! This crate is the common home for storage abstractions that are used by more
-//! than one otherwise-independent tree (the AOIP archive layer, the protection
+//! than one otherwise-independent tree (the INPK archive layer, the protection
 //! layer, the emit/replication layer). It lives in `ao-base`, the runtime
 //! substrate, so every consumer depends **down** on it rather than reaching up
 //! into a leaf product.

@@ -6,7 +6,7 @@ product CLI needs — kubectl-style command nesting and structured errors
 (`cli-common`), a uniform configurable persistence layer (`persistence`),
 profile + secret resolution (`profile`), and the vendor/engine/variant
 capability registry (`registry`). This is one of the two AO polyrepo
-floors (the other is `ao-aoip`). The `aoctl` umbrella **executor** that
+floors (the other is `ao-inpk`). The `aoctl` umbrella **executor** that
 fronts the products was split out to its own repo, **`ao-aoctl`**, on
 2026-06-06; `ao-base` is now a pure library.
 
@@ -49,7 +49,7 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 
 The `fndn/` + `walkers/` domain layer was split out to **ao-fndn**,
 the migration IR family to **ao-ir**, and the per-product vocabulary to
-**ao-syst** (all 2026-05-31); the AOIP archive format lives in **ao-aoip**
+**ao-syst** (all 2026-05-31); the INPK archive format lives in **ao-inpk**
 (the other floor). `ao-base` is now purely the runtime substrate.
 
 ## Depends on / Depended on by

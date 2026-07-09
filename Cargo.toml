@@ -3,8 +3,8 @@
 # (systems→ao-syst, ir→ao-ir, fndn+walkers→ao-fndn, all 2026-05-31;
 #  aoctl → ao-aoctl 2026-06-06.)
 # Split out of the ao-work monorepo.
-# Pure floor: ZERO cross-repo dependencies (the 2 aoip-pack-coupled objstor
-# walkers moved to ao-extr). Sits at the bottom alongside ao-aoip.
+# Pure floor: ZERO cross-repo dependencies (the 2 inpk-pack-coupled objstor
+# walkers moved to ao-extr). Sits at the bottom alongside ao-inpk.
 [workspace]
 resolver = "2"
 members = [
