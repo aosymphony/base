@@ -11,6 +11,9 @@ env:
 jobs:
   test:
     name: test + clippy
+    # Mirror guard: the aomation org holds read-only force-pushed
+    # mirrors without the CI_GIT_TOKEN secret — CI must not run there.
+    if: github.repository_owner == 'bs2910'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
