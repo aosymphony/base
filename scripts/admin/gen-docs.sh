@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
-# Build the API docs for this library workspace into target/doc/.
+# Thin delegator — the shared fleet driver in ao/scripts/admin does the work.
 set -euo pipefail
-here="$(cd "$(dirname "$0")/../.." && pwd)"
-cd "$here"
-cargo doc --workspace --no-deps "$@"
-echo "docs in target/doc/ — open target/doc/<crate>/index.html"
+here="$(cd "$(dirname "$0")" && pwd)"
+exec "${AO_SCRIPTS:-$here/../../../ao/scripts/admin}/gen-docs.sh" "$here/../.." "$@"
