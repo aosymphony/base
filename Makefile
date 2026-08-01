@@ -8,7 +8,7 @@ test:     ## run unit + integration tests
 	cargo test --workspace
 
 doc:      ## build API docs into target/doc/
-	./scripts/admin/gen-docs.sh
+	./script/admin/gen-docs.sh
 
 fmt:
 	cargo fmt --all
