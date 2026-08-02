@@ -8,7 +8,7 @@
 //! operator override, and instantiates the actual backend from
 //! whatever wire-level driver crates the workspace ships.
 //!
-//! See [`crates/fndn/doc/base-persistence.md`] for
+//! See [`crates/fndn/docs/base-persistence.md`] for
 //! the cross-cutting reference covering all backends, the per-
 //! package cheat-sheet, and operator decision support. This crate
 //! is the *type vocabulary* counterpart of that doc.
