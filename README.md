@@ -52,15 +52,27 @@ the migration IR family to **ao-ir**, and the per-product vocabulary to
 **ao-syst** (all 2026-05-31); the INPK archive format lives in **ao-inpk**
 (the other floor). `ao-base` is now purely the runtime substrate.
 
-## Depends on / Depended on by
+## Dependencies / Dependents
 
-- **Depends on:** nothing cross-repo — `ao-base` is an L0 floor of the AO
-  polyrepo; every crate depends only on sibling `base-*` crates and
-  crates.io.
-- **Depended on by:** the family executor `ao-aoctl` (for `base-cli-common`),
+This repo (a library repo — no family CLI) sits in two dependency
+graphs. Edge convention in both: an edge points dependency →
+dependent, so dependencies are in-neighbours and dependents
+out-neighbours.
+
+**The Rust graph** — repos (families) importing each other's crates by
+git tag:
+
+- **rust-dependencies:** nothing cross-repo — `ao-base` is an L0 floor
+  of the AO polyrepo; every crate depends only on sibling `base-*`
+  crates and crates.io.
+- **rust-dependents:** the family executor `ao-aoctl` (for
+  `base-cli-common`), `ao-inpk` (the package format, the other floor),
   and the products that build their CLIs on the substrate — `ao-wfen`,
-  `ao-mftr`, `ao-obsy`, `ao-cuov`, `ao-trfm`, `ao-emit`, `ao-extr`, `ao-disc`,
-  `ao-prot`, `ao-migr`.
+  `ao-mftr`, `ao-obsy`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`,
+  `ao-disc`, `ao-prot`, `ao-migr`.
+
+Not part of the workflow graph — a library repo integrates through the
+Rust graph only.
 
 ## Build / test
 
@@ -71,7 +83,8 @@ cargo test  --workspace
 
 ## Polyrepo integration
 
-`ao-base` has **no cross-repo dependencies** — it's a polyrepo floor (see
+HOW the Rust graph above is wired mechanically: `ao-base` itself has
+**no cross-repo dependencies** — it's a polyrepo floor (see
 `../ao/REPOSITORY-MODEL.md`). Downstream repos depend on it by git tag from
 `github.com/bs2910/ao-*`, so a fresh standalone clone builds by fetching
 its siblings; for local co-development a gitignored `.cargo/config.toml`
