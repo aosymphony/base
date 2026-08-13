@@ -45,7 +45,11 @@ depth: a `-fake` suffix means the scenario runs against a stand-in
   ladder) and its **depth** (`-fake` suffix = runs against a stand-in
   binary = partial integration; unsuffixed = real components =
   complete).
-- **mutant** — the source code with ONE deliberate change applied by
+- **mutant** — NOT a testcase, and not a parameterized test: a
+  parameterized test varies the test *inputs* and keeps the code
+  fixed; mutation testing varies the *code* and keeps the tests fixed
+  — it tests the tests. A mutant is the source code with ONE
+  deliberate change applied by
   cargo-mutants (a return value replaced, `||` flipped to `&&`, `+=`
   to `*=`, a match arm defaulted). The tests are re-run against each
   mutant: suite fails = **caught** (an assertion covers that
