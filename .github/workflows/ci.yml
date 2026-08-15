@@ -1,9 +1,10 @@
 name: CI
 
+# PR + manual only (fleet cost-lever ruling): master pushes do NOT
+# trigger CI — they arrive already tested locally; PRs and dispatch do.
 on:
-  push:
-    branches: [master, main]
   pull_request:
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
