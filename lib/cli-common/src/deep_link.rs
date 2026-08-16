@@ -8,7 +8,7 @@
 //! ## Conventions
 //!
 //! The URL shape is `{base}/{product}/{kind}s/{namespace}/{name}`
-//! — for example `https://ao.example.de/obsy/dashboards/default/mftr-partner-throughput`.
+//! — for example `https://ao.example.de/obsv/dashboards/default/mftr-partner-throughput`.
 //!
 //! This matches the convention Grafana, Dash0, and Perses all use:
 //! a top-level product segment, a plural kind path, and a
@@ -20,7 +20,7 @@
 //!
 //! When the profile has no `ui_base_url` configured, [`deep_link`]
 //! returns `None` so callers can skip the "Open in UI:" line.
-//! Nothing is worse than a printed URL that's just `/obsy/...`.
+//! Nothing is worse than a printed URL that's just `/obsv/...`.
 
 use serde::{Deserialize, Serialize};
 
@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 pub struct DeepLinkInput<'a> {
     /// Profile's `ui_base_url`, e.g. `"https://ao.example.de"`.
     pub ui_base_url: Option<&'a str>,
-    /// Short product code, e.g. `"obsy"`, `"mftr"`, `"prot"`.
+    /// Short product code, e.g. `"obsv"`, `"mftr"`, `"prot"`.
     pub product: &'a str,
     /// Resource kind in singular form, e.g. `"dashboard"`.
     /// The URL pluralises it (`dashboards`).
@@ -119,7 +119,7 @@ mod tests {
     fn input(base: Option<&'static str>) -> DeepLinkInput<'static> {
         DeepLinkInput {
             ui_base_url: base,
-            product: "obsy",
+            product: "obsv",
             kind: "dashboard",
             namespace: "default",
             name: "api-latency",
@@ -129,13 +129,13 @@ mod tests {
     #[test]
     fn builds_standard_url() {
         let u = deep_link(&input(Some("https://ao.example.de"))).unwrap();
-        assert_eq!(u, "https://ao.example.de/obsy/dashboards/default/api-latency");
+        assert_eq!(u, "https://ao.example.de/obsv/dashboards/default/api-latency");
     }
 
     #[test]
     fn tolerates_trailing_slash_on_base() {
         let u = deep_link(&input(Some("https://ao.example.de/"))).unwrap();
-        assert_eq!(u, "https://ao.example.de/obsy/dashboards/default/api-latency");
+        assert_eq!(u, "https://ao.example.de/obsv/dashboards/default/api-latency");
     }
 
     #[test]

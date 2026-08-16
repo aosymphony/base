@@ -155,7 +155,7 @@ pub enum PackageId {
     Disc,
     Mftr,
     Migr,
-    Obsy,
+    Obsv,
     Prot,
     Wfen,
     // ── Utilities (8) ───────────────────────────────────────────
@@ -174,7 +174,7 @@ impl PackageId {
     pub const fn all() -> [PackageId; 14] {
         [
             PackageId::Disc, PackageId::Mftr, PackageId::Migr,
-            PackageId::Obsy, PackageId::Prot, PackageId::Wfen,
+            PackageId::Obsv, PackageId::Prot, PackageId::Wfen,
             PackageId::Inpk, PackageId::Emit, PackageId::Extr,
             PackageId::Exec, PackageId::Fndn,
             PackageId::Objstor, PackageId::Orc, PackageId::Snap,
@@ -249,7 +249,7 @@ pub enum BackendKind {
     S3,
     AzureBlob,
     // ── Specialised ────────────────────────────────────────────
-    /// Time-series / observability database. obsy-only.
+    /// Time-series / observability database. obsv-only.
     Greptimedb,
     /// Apache Iceberg table format (over an object store).
     /// Pairs with [`BackendKind::DataFusion`] as the query engine.
@@ -442,9 +442,9 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
         (P::Migr, M::Distributed) => B::Tikv,
         (P::Migr, M::Clustered)   => B::Tikv,
 
-        (P::Obsy, M::Local)       => B::Redb,           // catalog; ts-tier is Greptimedb
-        (P::Obsy, M::Distributed) => B::Greptimedb,
-        (P::Obsy, M::Clustered)   => B::Greptimedb,
+        (P::Obsv, M::Local)       => B::Redb,           // catalog; ts-tier is Greptimedb
+        (P::Obsv, M::Distributed) => B::Greptimedb,
+        (P::Obsv, M::Clustered)   => B::Greptimedb,
 
         (P::Prot, M::Local)       => B::File,           // POSIX storage-dir
         (P::Prot, M::Distributed) => B::S3,             // INPK packages on S3-compatible
@@ -546,17 +546,17 @@ mod tests {
     }
 
     #[test]
-    fn obsy_local_defaults_to_redb() {
+    fn obsv_local_defaults_to_redb() {
         assert_eq!(
-            default_kind(PackageId::Obsy, PersistenceMode::Local),
+            default_kind(PackageId::Obsv, PersistenceMode::Local),
             Some(BackendKind::Redb)
         );
     }
 
     #[test]
-    fn obsy_distributed_defaults_to_greptimedb() {
+    fn obsv_distributed_defaults_to_greptimedb() {
         assert_eq!(
-            default_kind(PackageId::Obsy, PersistenceMode::Distributed),
+            default_kind(PackageId::Obsv, PersistenceMode::Distributed),
             Some(BackendKind::Greptimedb)
         );
     }

@@ -28,7 +28,7 @@
 //!     },
 //!     "dashboards": {
 //!       "path": ["dashboards"],
-//!       "description": "Manage dashboards (the Dashboard kind of obsy manifest).",
+//!       "description": "Manage dashboards (the Dashboard kind of obsv manifest).",
 //!       "flags": [],
 //!       "subcommands": ["list", "get", "apply", "validate", "delete",
 //!                       "import", "export"]
