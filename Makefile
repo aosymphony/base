@@ -10,28 +10,28 @@ build:    ## cargo build the workspace
 	cargo build --workspace
 
 tests:             ## the five TEST suites; catalog + mutants are opt-in
-	bash tests/test.sh --skip mutants --skip catalog
+	bash scripts/test.sh --skip mutants --skip catalog
 
 unit-tests:        ## the #[cfg(test)] modules inside the crates
-	bash tests/test.sh unit
+	bash scripts/test.sh unit
 
 integration-tests: ## tests/*.rs — each its own crate, public API only
-	bash tests/test.sh integration
+	bash scripts/test.sh integration
 
 doc-tests:         ## the examples in the doc comments
-	bash tests/test.sh doc
+	bash scripts/test.sh doc
 
 mutation-tests:    ## does a test actually ASSERT? (cargo-mutants; slow)
-	bash tests/test.sh mutants
+	bash scripts/test.sh mutants
 
-cli-tests:         ## the shell scenario suite (tests/cli/scenarios.tab)
-	bash tests/test.sh cli
+cli-tests:         ## the shell scenario suite (specs/test/cli/scenarios.tab)
+	bash scripts/test.sh cli
 
 catalog:           ## what is testable here, and what tests it
-	bash tests/test.sh catalog
+	bash scripts/test.sh catalog
 
-gui-tests:         ## the GUI suite (tests/gui/run-all.sh)
-	bash tests/test.sh gui
+gui-tests:         ## the GUI suite (specs/test/gui/run-all.sh)
+	bash scripts/test.sh gui
 
 doc:      ## build API docs into target/doc/
 	./scripts/admin/gen-docs.sh
