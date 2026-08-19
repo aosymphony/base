@@ -9,7 +9,8 @@ help:              ## list the targets
 build:    ## cargo build the workspace
 	cargo build --workspace
 
-tests: unit-tests integration-tests doc-tests cli-tests gui-tests  ## every suite
+tests:             ## every suite, every category (tests/test.sh)
+	bash tests/test.sh
 
 unit-tests:        ## the #[cfg(test)] modules inside the crates
 	bash tests/rust.sh unit
