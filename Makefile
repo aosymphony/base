@@ -13,25 +13,25 @@ tests:             ## the five TEST suites; catalog + mutants are opt-in
 	bash tests/test.sh --skip mutants --skip catalog
 
 unit-tests:        ## the #[cfg(test)] modules inside the crates
-	bash tests/rust.sh unit
+	bash tests/test.sh unit
 
 integration-tests: ## tests/*.rs — each its own crate, public API only
-	bash tests/rust.sh integration
+	bash tests/test.sh integration
 
 doc-tests:         ## the examples in the doc comments
-	bash tests/rust.sh doc
+	bash tests/test.sh doc
 
 mutation-tests:    ## does a test actually ASSERT? (cargo-mutants; slow)
-	bash tests/mutants.sh
+	bash tests/test.sh mutants
 
 cli-tests:         ## the shell scenario suite (tests/cli/scenarios.tab)
-	bash tests/cli/run-all.sh
+	bash tests/test.sh cli
 
 catalog:           ## what is testable here, and what tests it
-	bash tests/catalog.sh
+	bash tests/test.sh catalog
 
 gui-tests:         ## the GUI suite (tests/gui/run-all.sh)
-	bash tests/gui/run-all.sh
+	bash tests/test.sh gui
 
 doc:      ## build API docs into target/doc/
 	./scripts/admin/gen-docs.sh
