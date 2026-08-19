@@ -9,8 +9,8 @@ help:              ## list the targets
 build:    ## cargo build the workspace
 	cargo build --workspace
 
-tests:             ## every suite, every category (tests/test.sh)
-	bash tests/test.sh
+tests:             ## every suite except the mutation run (minutes, not hours)
+	bash tests/test.sh --skip mutants
 
 unit-tests:        ## the #[cfg(test)] modules inside the crates
 	bash tests/rust.sh unit
