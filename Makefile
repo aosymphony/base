@@ -1,6 +1,6 @@
 # ao-base — library workspace (no CLI/deploy). See ../ao/LAYOUT-conventions.md.
-.PHONY: help build tests unit-tests integration-tests doc-tests \
-mutation-tests cli-tests catalog gui-tests doc man fmt clippy examples
+.PHONY: help build tests unit-tests integration-tests docs-tests \
+mutation-tests cli-tests catalog gui-tests doc man fmt clippy examples docs
 
 help:              ## list the targets
 	@grep -hE '^[a-z][a-z0-9-]*:.*##' $(MAKEFILE_LIST) \
@@ -33,11 +33,11 @@ catalog:           ## what is testable here, and what tests it
 gui-tests:         ## the GUI suite (specs/test/gui/run-all.sh)
 	bash scripts/test.sh gui
 
-doc:      ## build API docs into target/doc/
-	./scripts/admin/gen-docs.sh
+docs:      ## build the API docs into target/doc
+	./scripts/gen-docs.sh
 
 man:               ## regenerate committed man pages from the clap tree
-	./scripts/admin/gen-man.sh
+	./scripts/gen-man.sh
 
 fmt:
 	cargo fmt --all
