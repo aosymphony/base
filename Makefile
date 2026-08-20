@@ -34,10 +34,10 @@ gui-tests:         ## the GUI suite (specs/test/gui/run-all.sh)
 	bash scripts/test.sh gui
 
 docs:      ## build the API docs into target/doc
-	./scripts/gen-docs.sh
+	./scripts/generate.sh docs
 
 man:               ## regenerate committed man pages from the clap tree
-	./scripts/gen-man.sh
+	./scripts/generate.sh man
 
 fmt:
 	cargo fmt --all

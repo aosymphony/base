@@ -32,7 +32,7 @@ ao-base/
 │                   $AO_PROFILE resolution, indirect secret resolution
 ├── registry/      base-registry — per-deployment vendor/engine/variant
 │                   catalogue + per-entry capability flags
-├── scripts/       gen-docs.sh — cargo doc
+├── scripts/       generate.sh — man pages, cli.yaml, API docs
 ├── Makefile       build / test / doc / fmt / clippy
 └── Cargo.toml     workspace
 ```
