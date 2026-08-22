@@ -16,13 +16,13 @@ Makefile targets call them:
 | `make cli-tests` | `scripts/test.sh cli all` | the shell scenario suite (`specs/test/cli/scenarios.tab`, GENERATED; the yaml IS the scenario) |
 | `make gui-tests` | `scripts/test.sh gui` | the `gui/<app>` suites |
 | `make tests` | — | all of the above |
-| `make mutation-tests` | `scripts/test.sh mutants` | cargo-mutants: perturbs the code, re-runs the tests; a mutation no test catches = an assertion gap. Slow — deliberately outside `make tests` |
+| `make mutation-tests` | `scripts/test.sh mutation` | cargo-mutants: perturbs the code, re-runs the tests; a mutation no test catches = an assertion gap. Slow — deliberately outside `make tests` |
 | `make catalog` | `scripts/test.sh catalog` | the derived inventory: every unit, what tests it, every test name, every scenario |
 
 Listing instead of running:
 
 - all Rust testcases by name: `scripts/test.sh inventory`
-- all mutants that would be tried: `scripts/test.sh mutants --list`
+- all mutants that would be tried: `scripts/test.sh mutation --list`
 - all CLI scenarios: `cat specs/test/cli/scenarios.tab`
 - the whole inventory to a file: `scripts/test.sh catalog --out FILE`
 

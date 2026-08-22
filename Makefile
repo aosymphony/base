@@ -22,7 +22,7 @@ doc-tests:         ## the examples in the doc comments
 	bash scripts/test.sh doc
 
 mutation-tests:    ## does a test actually ASSERT? (cargo-mutants; slow)
-	bash scripts/test.sh mutants
+	bash scripts/test.sh mutation
 
 cli-tests:         ## the shell scenario suite (specs/test/cli/scenarios.tab)
 	bash scripts/test.sh cli
