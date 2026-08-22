@@ -4,8 +4,8 @@
 #
 #   deploy.sh <install|uninstall|verify> <category> [component…]
 #   deploy.sh generate <man|specs-cli|docs|all>
-#   deploy.sh --list                 the categories THIS family ships
-#   deploy.sh generate --list        the artifacts THIS repo can generate
+#   deploy.sh --list-category        the categories THIS family ships
+#   deploy.sh list-artifact          the artifacts THIS repo can generate
 #
 # Both a verb and a category are required — there is no default for
 # either. Categories are discovered from specs/deploy/<category>/, so this
