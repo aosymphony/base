@@ -1,7 +1,7 @@
 # base — the CLI scenario suite
 
 `scenarios.tab` is the table: one row per scenario, with its tier
-(single command, or a journey). `run-all.sh` executes them, one sandbox
+(single command, or a journey). `scripts/test.sh cli all` executes them, one sandbox
 each, reporting by name — exit 77 from a case means SKIP.
 
 Scenarios are WORKFLOWS: `wf/<name>.yaml` is the scenario, and the shell

@@ -13,8 +13,8 @@ Makefile targets call them:
 | `make unit-tests` | `scripts/test.sh unit` | the `#[cfg(test)]` modules inside each crate (see private items) |
 | `make integration-tests` | `scripts/test.sh integration` | `tests/*.rs` — own crate each, public API only |
 | `make doc-tests` | `scripts/test.sh doc` | the examples in `///` comments |
-| `make cli-tests` | `specs/test/cli/run-all.sh` | the shell scenario suite (`specs/test/cli/scenarios.tab`; the yaml IS the scenario) |
-| `make gui-tests` | `specs/test/gui/run-all.sh` | the `gui/<app>` suites |
+| `make cli-tests` | `scripts/test.sh cli all` | the shell scenario suite (`specs/test/cli/scenarios.tab`, GENERATED; the yaml IS the scenario) |
+| `make gui-tests` | `scripts/test.sh gui` | the `gui/<app>` suites |
 | `make tests` | — | all of the above |
 | `make mutation-tests` | `scripts/test.sh mutants` | cargo-mutants: perturbs the code, re-runs the tests; a mutation no test catches = an assertion gap. Slow — deliberately outside `make tests` |
 | `make catalog` | `scripts/test.sh catalog` | the derived inventory: every unit, what tests it, every test name, every scenario |
