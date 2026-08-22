@@ -10,34 +10,34 @@ build:    ## cargo build the workspace
 	cargo build --workspace
 
 tests:             ## the five TEST suites; catalog + mutants are opt-in
-	bash scripts/test.sh --skip mutants --skip catalog
+	bash scripts/ao.sh base test --skip mutation --skip catalog
 
 unit-tests:        ## the #[cfg(test)] modules inside the crates
-	bash scripts/test.sh unit
+	bash scripts/ao.sh base test unit
 
 integration-tests: ## tests/*.rs — each its own crate, public API only
-	bash scripts/test.sh integration
+	bash scripts/ao.sh base test integration
 
 doc-tests:         ## the examples in the doc comments
-	bash scripts/test.sh doc
+	bash scripts/ao.sh base test doc
 
 mutation-tests:    ## does a test actually ASSERT? (cargo-mutants; slow)
-	bash scripts/test.sh mutation
+	bash scripts/ao.sh base test mutation
 
 cli-tests:         ## the shell scenario suite (specs/test/cli/scenarios.tab)
-	bash scripts/test.sh cli
+	bash scripts/ao.sh base test cli
 
 catalog:           ## what is testable here, and what tests it
-	bash scripts/test.sh catalog
+	bash scripts/ao.sh base test catalog
 
 gui-tests:         ## the GUI suite (gui/<app> workspaces)
-	bash scripts/test.sh gui
+	bash scripts/ao.sh base test gui
 
 docs:      ## build the API docs into target/doc
-	./scripts/deploy.sh generate docs
+	bash scripts/ao.sh base generate docs
 
 man:               ## regenerate committed man pages from the clap tree
-	./scripts/deploy.sh generate man
+	bash scripts/ao.sh base generate man
 
 fmt:
 	cargo fmt --all
@@ -46,4 +46,4 @@ clippy:
 	cargo clippy --workspace --all-targets
 
 examples:          ## run the shipped examples as smoke tests
-	bash scripts/example.sh
+	bash scripts/ao.sh base example
