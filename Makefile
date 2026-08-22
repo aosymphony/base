@@ -46,4 +46,4 @@ clippy:
 	cargo clippy --workspace --all-targets
 
 examples:          ## run the shipped examples as smoke tests
-	bash examples/run-all.sh
+	bash scripts/example.sh
