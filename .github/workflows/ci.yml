@@ -26,7 +26,7 @@ jobs:
             url."https://x-access-token:${{ secrets.CI_GIT_TOKEN }}@github.com/bs2910/".insteadOf \
             "https://github.com/bs2910/"
       # Toolchain comes from rust-toolchain.toml (managed by
-      # ao/scripts/sync-toolchain.sh); rustup show materializes it.
+      # ao/scripts/fleet-sync-toolchain.sh); rustup show materializes it.
       - name: Install toolchain
         run: rustup show
       - uses: Swatinem/rust-cache@v2
