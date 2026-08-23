@@ -1,5 +1,5 @@
 # Pin the toolchain so local builds and CI use the same Rust.
-# Managed by ao/scripts/fleet-sync-toolchain.sh — bump the channel there.
+# Managed by ao/fleet/sync-toolchain.sh — bump the channel there.
 [toolchain]
 channel = "1.97.0"
 components = ["rustfmt", "clippy"]
