@@ -7,4 +7,4 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export AO_REPO_ROOT="$here/.."
-exec "${AO_FLEET_SCRIPTS:-$here/../../ao/scripts/run}/ao.sh" "$@"
+exec "${AO_FLEET_SCRIPTS:-$here/../../ao/scripts}/ao.sh" "$@"
