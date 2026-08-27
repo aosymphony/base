@@ -1,10 +1,10 @@
 # tests/ — how testing works here
 
-Full architecture: **`ao-test/docs/md/test-architecture.md`** (sibling
+Full architecture: **`ao/docs/md/test-architecture.md`** (sibling
 checkout). The short version:
 
 Every file here is a thin **entry point** that delegates to the
-fleet-shared runner in `ao-test/scripts/` — it ALWAYS exists, and says
+fleet-shared runner in `ao/scripts/run/` — it ALWAYS exists, and says
 "nothing to run" where this repo ships nothing of that kind. The
 Makefile targets call them:
 
