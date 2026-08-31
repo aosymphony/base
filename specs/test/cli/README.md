@@ -5,4 +5,4 @@
 each, reporting by name — exit 77 from a case means SKIP.
 
 Scenarios are WORKFLOWS: `wf/<name>.yaml` is the scenario, and the shell
-half is a thin launcher. Assertions go through `aoctl util assert`.
+half is a thin launcher. Assertions go through `aoex util assert`.

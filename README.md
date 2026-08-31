@@ -6,8 +6,8 @@ product CLI needs — kubectl-style command nesting and structured errors
 (`cli-common`), a uniform configurable persistence layer (`persistence`),
 profile + secret resolution (`profile`), and the vendor/engine/variant
 capability registry (`registry`). This is one of the two AO polyrepo
-floors (the other is `ao-inpk`). The `aoctl` umbrella **executor** that
-fronts the products was split out to its own repo, **`ao-aoctl`**, on
+floors (the other is `ao-inpk`). The `aoex` umbrella **executor** that
+fronts the products was split out to its own repo, **`ao-aoex`**, on
 2026-06-06; `ao-base` is now a pure library.
 
 > **Library** · surfaces: **library**
@@ -17,8 +17,8 @@ fronts the products was split out to its own repo, **`ao-aoctl`**, on
 - **Library** — depend on the `base-*` crates: `base-cli-common`,
   `base-persistence`, `base-profile`, `base-registry`. These are the
   substrate every product CLI and service builds on. The full stack is in
-  [Layout](#layout). (The `aoctl` executor that consumes `base-cli-common`
-  lives in [`ao-aoctl`](../ao-aoctl).)
+  [Layout](#layout). (The `aoex` executor that consumes `base-cli-common`
+  lives in [`ao-aoex`](../ao-aoex).)
 
 ## Layout
 
@@ -65,7 +65,7 @@ git tag:
 - **rust-dependencies:** nothing cross-repo — `ao-base` is an L0 floor
   of the AO polyrepo; every crate depends only on sibling `base-*`
   crates and crates.io.
-- **rust-dependents:** the family executor `ao-aoctl` (for
+- **rust-dependents:** the family executor `ao-aoex` (for
   `base-cli-common`), `ao-inpk` (the package format, the other floor),
   and the products that build their CLIs on the substrate — `ao-wfen`,
   `ao-mftr`, `ao-obsv`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`,

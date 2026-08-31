@@ -5,8 +5,8 @@
 //! keyring references — never by storing the secret in the config.
 //!
 //! This is the "keep credentials out of shell history and out of
-//! git" fndn that every AO CLI plugin (`aoctl-obsv`,
-//! `aoctl-mftr`, future `aoctl-prot`, etc.) uses to pick up
+//! git" fndn that every AO CLI plugin (`aoex-obsv`,
+//! `aoex-mftr`, future `aoex-prot`, etc.) uses to pick up
 //! deployment-scoped settings.
 //!
 //! ## Config file layout
@@ -137,7 +137,7 @@ pub struct Profile {
     pub api_url: Option<String>,
 
     /// Path to the local embedded KV store (for CLI plugins that read
-    /// the store directly, like `aoctl-obsv`).
+    /// the store directly, like `aoex-obsv`).
     #[serde(default)]
     pub kv_path: Option<PathBuf>,
 

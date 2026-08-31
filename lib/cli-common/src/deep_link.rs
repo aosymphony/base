@@ -2,8 +2,8 @@
 //!
 //! Builds UI deep-link URLs from a profile's `ui_base_url` plus a
 //! product + kind + namespace + name. Used by every AO plugin CLI
-//! so the URL shape stays consistent across `aoctl-obsv`,
-//! `aoctl-mftr`, future `aoctl-prot`, etc.
+//! so the URL shape stays consistent across `aoex-obsv`,
+//! `aoex-mftr`, future `aoex-prot`, etc.
 //!
 //! ## Conventions
 //!

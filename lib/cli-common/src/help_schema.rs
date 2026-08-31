@@ -12,7 +12,7 @@
 //!
 //! ```json
 //! {
-//!   "name": "aoctl-obsv",
+//!   "name": "aoex-obsv",
 //!   "version": "0.2.0",
 //!   "description": "AO Platform — observability manifest CLI",
 //!   "commands": {
@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn positional_args_are_excluded_from_flags() {
-        // Positional args (e.g. `aoctl obsv dashboards get <NAME>`) are
+        // Positional args (e.g. `aoex obsv dashboards get <NAME>`) are
         // distinct from flags in agent-mode schema; we only list flags.
         let cli = Command::new("t").arg(
             Arg::new("name").help("the name").required(true),

@@ -25,7 +25,7 @@
 //! ## Chained invocations
 //!
 //! Plugins and dispatchers honour the same env vars, so once agent
-//! mode is active in a shell it stays active across `aoctl → plugin`
+//! mode is active in a shell it stays active across `aoex → plugin`
 //! calls. The dispatcher forwards the whole `env` through, and each
 //! plugin calls [`AgentMode::detect`] independently. No manual state
 //! passing required.
@@ -590,7 +590,7 @@ mod tests {
     fn error_emits_prose_on_human() {
         let mut buf = Vec::new();
         let err = StructuredError::new("dashboard_not_found", "no dashboard X")
-            .with_hint("try aoctl obsv dashboards list")
+            .with_hint("try aoex obsv dashboards list")
             .with_code("E404");
         emit_error_to(&mut buf, &AgentMode::HUMAN, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
@@ -603,12 +603,12 @@ mod tests {
     fn error_emits_json_on_agent() {
         let mut buf = Vec::new();
         let err = StructuredError::new("dashboard_not_found", "no dashboard X")
-            .with_hint("try aoctl obsv dashboards list");
+            .with_hint("try aoex obsv dashboards list");
         emit_error_to(&mut buf, &AgentMode::AGENT, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
         let parsed: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
         assert_eq!(parsed["error"], "dashboard_not_found");
-        assert_eq!(parsed["hint"], "try aoctl obsv dashboards list");
+        assert_eq!(parsed["hint"], "try aoex obsv dashboards list");
         // code is None → omitted in JSON due to skip_serializing_if
         assert!(parsed.get("code").is_none());
     }
