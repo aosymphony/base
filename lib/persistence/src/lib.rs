@@ -8,7 +8,7 @@
 //! operator override, and instantiates the actual backend from
 //! whatever wire-level driver crates the workspace ships.
 //!
-//! See [`crates/fndn/docs/base-persistence.md`] for
+//! See [`crates/fndn/docs/persistence.md`] for
 //! the cross-cutting reference covering all backends, the per-
 //! package cheat-sheet, and operator decision support. This crate
 //! is the *type vocabulary* counterpart of that doc.
@@ -106,7 +106,7 @@ pub enum PersistenceError {
 /// The four canonical deployment modes. Maps directly to the
 /// `[persistence] mode = "..."` config field.
 ///
-/// See `base-persistence.md § 1` for the operator-facing
+/// See `persistence.md § 1` for the operator-facing
 /// trade-offs (when to pick each).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -213,7 +213,7 @@ impl PackageId {
 /// `#[non_exhaustive]` so future built-ins can be added without
 /// breaking external matches.
 ///
-/// See `base-persistence.md § 2` for the operator-facing
+/// See `persistence.md § 2` for the operator-facing
 /// per-backend trade-offs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -399,7 +399,7 @@ pub struct PersistenceConfig {
 
 /// Returns the canonical default [`BackendKind`] for the given
 /// package + mode pair. Encodes the per-package cheat-sheet from
-/// `base-persistence.md § 3`.
+/// `persistence.md § 3`.
 ///
 /// Returns `None` when:
 /// - The package has no persistent state of its own (snap,
@@ -447,7 +447,7 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
         (P::Obsv, M::Clustered)   => B::Greptimedb,
 
         (P::Prot, M::Local)       => B::File,           // POSIX storage-dir
-        (P::Prot, M::Distributed) => B::S3,             // INPK packages on S3-compatible
+        (P::Prot, M::Distributed) => B::S3,             // PKIN packages on S3-compatible
         (P::Prot, M::Clustered)   => B::S3,
 
         (P::Wfen, M::Local)       => B::File,           // JSON snapshot

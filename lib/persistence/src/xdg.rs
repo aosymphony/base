@@ -17,7 +17,7 @@
 //!
 //! - **Config-style stores** (policy YAMLs, plan YAMLs, profile
 //!   manifests, dashboards) → `$XDG_CONFIG_HOME/aomation/<package>/<sub>`
-//! - **Data-style stores** (asset graphs, INPK packages, KV files)
+//! - **Data-style stores** (asset graphs, PKIN packages, KV files)
 //!   → `$XDG_DATA_HOME/aomation/<package>/<sub>` would be more
 //!   correct per the spec, but the current AO convention is to put
 //!   data under `$XDG_CONFIG_HOME` too. This module preserves
@@ -91,7 +91,7 @@ pub fn xdg_config_path(package: PackageId, sub: Option<&str>) -> PathBuf {
 /// is `./aomation/<package>/<sub>` (CWD-relative).
 ///
 /// Use for stateful data that survives reboots (KV files, asset
-/// stores, INPK packages) per the strict XDG spec. The current AO
+/// stores, PKIN packages) per the strict XDG spec. The current AO
 /// convention puts most stores under `$XDG_CONFIG_HOME` instead;
 /// this helper exists for when that convention is revisited.
 pub fn xdg_data_path(package: PackageId, sub: Option<&str>) -> PathBuf {
@@ -170,7 +170,7 @@ fn package_dir(p: PackageId) -> &'static str {
         PackageId::Obsv => "obsv",
         PackageId::Prot => "prot",
         PackageId::Wfen => "wfen",
-        PackageId::Inpk => "inpk",
+        PackageId::Inpk => "pkin",
         PackageId::Emit => "emit",
         PackageId::Extr => "extr",
         PackageId::Exec => "exec",
