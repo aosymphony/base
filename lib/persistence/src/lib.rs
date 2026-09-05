@@ -159,7 +159,7 @@ pub enum PackageId {
     Prot,
     Wfen,
     // ── Utilities (8) ───────────────────────────────────────────
-    Pkin,
+    Pacm,
     Emit,
     Extr,
     Exec,
@@ -175,7 +175,7 @@ impl PackageId {
         [
             PackageId::Disc, PackageId::Mftr, PackageId::Migr,
             PackageId::Obsv, PackageId::Prot, PackageId::Wfen,
-            PackageId::Pkin, PackageId::Emit, PackageId::Extr,
+            PackageId::Pacm, PackageId::Emit, PackageId::Extr,
             PackageId::Exec, PackageId::Fndn,
             PackageId::Objstor, PackageId::Orc, PackageId::Snap,
         ]
@@ -447,7 +447,7 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
         (P::Obsv, M::Clustered)   => B::Greptimedb,
 
         (P::Prot, M::Local)       => B::File,           // POSIX storage-dir
-        (P::Prot, M::Distributed) => B::S3,             // PKIN packages on S3-compatible
+        (P::Prot, M::Distributed) => B::S3,             // PACM packages on S3-compatible
         (P::Prot, M::Clustered)   => B::S3,
 
         (P::Wfen, M::Local)       => B::File,           // JSON snapshot
@@ -455,9 +455,9 @@ pub const fn default_kind(package: PackageId, mode: PersistenceMode) -> Option<B
         (P::Wfen, M::Clustered)   => B::Postgres,
 
         // ── Utilities with state ────────────────────────────────
-        (P::Pkin, M::Local)       => B::File,           // PosixStorage
-        (P::Pkin, M::Distributed) => B::S3,
-        (P::Pkin, M::Clustered)   => B::S3,
+        (P::Pacm, M::Local)       => B::File,           // PosixStorage
+        (P::Pacm, M::Distributed) => B::S3,
+        (P::Pacm, M::Clustered)   => B::S3,
 
         (P::Extr, M::Local)       => B::File,           // output dir
         (P::Extr, M::Distributed) => B::S3,
