@@ -1,6 +1,6 @@
 name: CI
 
-# PR + manual only (fleet cost-lever ruling): master pushes do NOT
+# PR + manual only (fleet cost-lever ruling): main pushes do NOT
 # trigger CI — they arrive already tested locally; PRs and dispatch do.
 on:
   pull_request:
