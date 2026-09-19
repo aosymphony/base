@@ -362,9 +362,45 @@ const MSG_CATALOG: &str = include_str!("../../../specs/msgs/messages.yaml");
 /// and the time. The sinks are msgh's: the family message file
 /// (`$AO_DATA/base/msgs/<node>.jsonl`, or `AO_MSG_FILE`) and stderr.
 pub fn emit_error(mode: &AgentMode, err: &StructuredError) -> io::Result<()> {
-    let h = msgh_lib::Handler::from_env("base")
-        .unwrap_or_else(|_| msgh_lib::Handler::with_sinks("base", vec![Box::new(msgh_lib::StderrSink)]));
+    // IN AGENT MODE THE ENVELOPE IS ONE JSON OBJECT ON STDERR (2026-09-20:
+    // the scenarios and every machine consumer read it as JSON — the
+    // stamped text line `BASE0001E 00:36:45 asset apply: {…}` broke them
+    // the day the envelope went through msgh). The record still carries
+    // its id: the sink folds id, time, command and sub INTO the object.
+    // The file sink keeps the record as every other message.
+    let h = match mode.errors {
+        ErrorFormat::Json => msgh_lib::Handler::from_env_sinks("base", Some(Box::new(JsonStderrSink)))
+            .unwrap_or_else(|_| msgh_lib::Handler::with_sinks("base", vec![Box::new(JsonStderrSink)])),
+        ErrorFormat::Text => msgh_lib::Handler::from_env("base")
+            .unwrap_or_else(|_| msgh_lib::Handler::with_sinks("base", vec![Box::new(msgh_lib::StderrSink)])),
+    };
     emit_error_via(h, mode, err)
+}
+
+/// The agent-mode stderr sink: the record's text is the JSON envelope;
+/// the line written is that object with `id`, `ts`, `command` and `sub`
+/// folded in — one JSON object per line, id and all. A text that is not
+/// a JSON object goes out as the record itself (msgh's JSONL form).
+struct JsonStderrSink;
+impl msgh_lib::Sink for JsonStderrSink {
+    fn write(&mut self, r: &msgh_lib::MsgRecord) -> msgh_lib::Result<()> {
+        let line = match serde_json::from_str::<serde_json::Value>(&r.text) {
+            Ok(serde_json::Value::Object(mut m)) => {
+                m.insert("id".into(), serde_json::Value::String(r.id.clone()));
+                m.insert("ts".into(), serde_json::Value::String(r.ts.clone()));
+                if let Some(c) = &r.command {
+                    m.insert("command".into(), serde_json::Value::String(c.clone()));
+                }
+                if let Some(sub) = &r.sub {
+                    m.insert("sub".into(), serde_json::Value::String(sub.clone()));
+                }
+                serde_json::Value::Object(m).to_string()
+            }
+            _ => serde_json::to_string(r).unwrap_or_else(|_| r.line()),
+        };
+        eprintln!("{line}");
+        Ok(())
+    }
 }
 
 /// Version of [`emit_error`] with an explicit writer: the message lines
