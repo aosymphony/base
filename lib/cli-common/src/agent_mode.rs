@@ -343,32 +343,78 @@ pub fn emit_to<W: Write, T: Serialize>(
     }
 }
 
+/// THE MESSAGE CATALOG OF THE CLI BASE LAYER (specs/msgs/messages.yaml,
+/// msgh doctrine): the structured error is a message with an id.
+const MSG_CATALOG: &str = include_str!("../../../specs/msgs/messages.yaml");
+
 /// Emit a structured error to stderr in the active error format.
 /// Returns the I/O result; callers typically map this into a
 /// process exit code.
+///
+/// EVERY LINE HAS AN ID (user-ruled 2026-09-19: "route the error
+/// envelope through msgh at the source"): the error goes through the
+/// fleet message handler, so a failure line carries `BASE0001E` on a
+/// terminal as in a run — not only where a relay stamps it. Text mode
+/// writes the message (`BASE0001E <time> <verb>: <message>`), then the
+/// hint (BASE0002I) and the code (BASE0003I) where given; JSON mode
+/// writes the same id and the text IS the envelope
+/// (`{"error":…,"message":…}`) — a caller takes the text after the id
+/// and the time. The sinks are msgh's: the family message file
+/// (`$AO_DATA/base/msgs/<node>.jsonl`, or `AO_MSG_FILE`) and stderr.
 pub fn emit_error(mode: &AgentMode, err: &StructuredError) -> io::Result<()> {
-    let mut out = io::stderr().lock();
-    emit_error_to(&mut out, mode, err)
+    let h = msgh_lib::Handler::from_env("base")
+        .unwrap_or_else(|_| msgh_lib::Handler::with_sinks("base", vec![Box::new(msgh_lib::StderrSink)]));
+    emit_error_via(h, mode, err)
 }
 
-/// Version of [`emit_error`] with an explicit writer.
+/// Version of [`emit_error`] with an explicit writer: the message lines
+/// go to `w` instead of msgh's sinks (the same id, time and text).
 pub fn emit_error_to<W: Write>(
     w: &mut W, mode: &AgentMode, err: &StructuredError,
 ) -> io::Result<()> {
+    let lines: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+    let h = msgh_lib::Handler::with_sinks("base", vec![Box::new(CaptureSink(lines.clone()))]);
+    emit_error_via(h, mode, err)?;
+    for l in lines.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        writeln!(w, "{l}")?;
+    }
+    Ok(())
+}
+
+/// A sink that keeps the rendered lines — for [`emit_error_to`].
+struct CaptureSink(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+impl msgh_lib::Sink for CaptureSink {
+    fn write(&mut self, r: &msgh_lib::MsgRecord) -> msgh_lib::Result<()> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).push(r.line());
+        Ok(())
+    }
+}
+
+fn emit_error_via(h: msgh_lib::Handler, mode: &AgentMode, err: &StructuredError) -> io::Result<()> {
+    // EVERY MESSAGE IS PREFIXED BY THE COMMAND AND ITS SUB-COMMAND (the
+    // fleet rule, as every family CLI does it): the verb this process
+    // was called with, and the word after it where it is a word and not
+    // a flag — `pack diff: …`.
+    let word = |n: usize| std::env::args().nth(n).filter(|a| !a.starts_with('-')).unwrap_or_default();
+    let mut h = h.with_command(&word(1)).with_sub(&word(2));
+    if let Ok(cat) = msgh_lib::Catalog::from_yaml(MSG_CATALOG) {
+        h = h.with_catalog(cat);
+    }
+    let as_io = |e: msgh_lib::Error| io::Error::other(e.to_string());
     match mode.errors {
         ErrorFormat::Text => {
-            writeln!(w, "error: {}", err.message)?;
-            if let Some(h) = &err.hint {
-                writeln!(w, "hint:  {h}")?;
+            h.emitc(1, &[("message", &err.message)]).map_err(as_io)?;
+            if let Some(hint) = &err.hint {
+                h.emitc(2, &[("hint", hint)]).map_err(as_io)?;
             }
-            if let Some(c) = &err.code {
-                writeln!(w, "code:  {c}")?;
+            if let Some(code) = &err.code {
+                h.emitc(3, &[("code", code)]).map_err(as_io)?;
             }
             Ok(())
         }
         ErrorFormat::Json => {
             let s = serde_json::to_string(err).map_err(io::Error::other)?;
-            writeln!(w, "{s}")
+            h.emitc(1, &[("message", &s)]).map_err(as_io)
         }
     }
 }
@@ -594,9 +640,13 @@ mod tests {
             .with_code("E404");
         emit_error_to(&mut buf, &AgentMode::HUMAN, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
-        assert!(s.contains("error: no dashboard X"));
-        assert!(s.contains("hint:"));
-        assert!(s.contains("code:"));
+        // every line has an id (user-ruled 2026-09-19): the message, the
+        // hint and the code are three message lines of the base catalog
+        let lines: Vec<&str> = s.lines().collect();
+        assert_eq!(lines.len(), 3, "{s}");
+        assert!(lines[0].starts_with("BASE0001E ") && lines[0].ends_with("no dashboard X"), "{s}");
+        assert!(lines[1].starts_with("BASE0002I ") && lines[1].ends_with("hint: try aoex obsv dashboards list"), "{s}");
+        assert!(lines[2].starts_with("BASE0003I ") && lines[2].ends_with("code: E404"), "{s}");
     }
 
     #[test]
@@ -606,7 +656,10 @@ mod tests {
             .with_hint("try aoex obsv dashboards list");
         emit_error_to(&mut buf, &AgentMode::AGENT, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
+        // the one line carries the id, and its text IS the envelope
+        assert!(s.starts_with("BASE0001E "), "{s}");
+        let json = &s[s.find('{').unwrap()..];
+        let parsed: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
         assert_eq!(parsed["error"], "dashboard_not_found");
         assert_eq!(parsed["hint"], "try aoex obsv dashboards list");
         // code is None → omitted in JSON due to skip_serializing_if

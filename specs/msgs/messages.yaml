@@ -1,0 +1,21 @@
+# THE MESSAGE CATALOG OF THE CLI BASE LAYER (msgh doctrine; user-ruled
+# 2026-09-19: every line has an id — "route the error envelope through
+# msgh at the source"). The structured error every family CLI writes on
+# failure (base_cli_common::agent_mode::emit_error) is a message with an
+# id whatever its format: in text mode the message, hint and code are
+# three lines; in JSON mode the text of BASE0001E IS the envelope
+# (`{"error":…,"message":…}`) — a caller takes the text after the id
+# and the time.
+#
+# Message id: BASE<NNNN><severity>.
+family: base
+messages:
+  1:
+    severity: E
+    text: "{message}"
+  2:
+    severity: I
+    text: "hint: {hint}"
+  3:
+    severity: I
+    text: "code: {code}"
