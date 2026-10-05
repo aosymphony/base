@@ -10,7 +10,7 @@ floors (the other is `ao-pacm`). The `aoex` umbrella **executor** that
 fronts the products was split out to its own repo, **`ao-aoex`**, on
 2026-06-06; `ao-base` is now a pure library.
 
-> **Library** · surfaces: **library**
+> **substrate** · surfaces: **library**
 
 ## Surfaces
 
