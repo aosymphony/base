@@ -445,7 +445,7 @@ checksum = "6b947ae49db0d222b1dbc6b113ce7248a3fc3a6ca21b696717bfc000ba4484d8"
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/bs2910/ao-msgh.git?tag=v1.0.66#0b24a2601813ed9aead92b7e4ea8338ca8e2acc3"
+source = "git+https://github.com/bs2910/ao-msgh.git?tag=v1.0.67#fdbcbf09537ad34078abb972f573ffffeacf25ac"
 dependencies = [
  "chrono",
  "serde",
