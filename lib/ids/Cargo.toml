@@ -1,0 +1,18 @@
+[package]
+name = "base-ids"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO base — the fleet's identifiers as pure names: PackageId, ContainerId, FilesystemId, RunId, OperatorId"
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "base_ids"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

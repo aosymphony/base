@@ -8,7 +8,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "lib/stor",
     "lib/content",
+    "lib/ids",
     "lib/cli-common",
     "lib/persistence",
     "lib/profile",

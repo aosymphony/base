@@ -1,0 +1,131 @@
+//! # base-ids — the fleet's identifiers, as pure names
+//!
+//! PackageId, ContainerId, FilesystemId, RunId, OperatorId appear in the
+//! outputs of almost every operation (user-approved 2026-10-08: "a tiny ids
+//! crate in base"). If each producer owned its ids, every operation would
+//! import its peers; here they are names only — no logic, no format.
+
+
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+macro_rules! id_newtype {
+    ($name:ident, $doc:expr) => {
+        #[doc = $doc]
+        #[derive(
+            Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+        )]
+        #[serde(transparent)]
+        pub struct $name(pub String);
+
+        impl $name {
+            pub fn new(s: impl Into<String>) -> Self {
+                Self(s.into())
+            }
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        impl From<String> for $name {
+            fn from(s: String) -> Self {
+                Self(s)
+            }
+        }
+
+        impl From<&str> for $name {
+            fn from(s: &str) -> Self {
+                Self(s.to_string())
+            }
+        }
+    };
+}
+
+id_newtype!(PackageId, "Identifier for one PacmPackage in a chain (one full archive run).");
+id_newtype!(FilesystemId, "Identifier for one filesystem within a package.");
+id_newtype!(ContainerId, "Identifier for one container within a filesystem package.");
+id_newtype!(OperatorId, "Identifier for the operator who initiated the run.");
+
+// Arc 1 session 6: `SetId` was retired in favor of `PackageId`.
+// Earlier versions of this file defined `id_newtype!(SetId, ...)`
+// followed by `pub type PackageId = SetId;` as a migration
+// bridge. With every consumer now writing `PackageId`, the
+// underlying newtype itself was renamed and the alias removed.
+//
+// If a consumer still needs the legacy name (e.g., for a slow
+// migration in an out-of-tree crate), they can add their own
+// alias: `type SetId = types::PackageId;`.
+
+/// Unique identifier for an archive run (one initial pack or
+/// one incremental update). Newtype wrapping a string so we
+/// have a distinct type from other identifiers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RunId(pub String);
+
+impl RunId {
+    pub fn new(s: impl Into<String>) -> Self {
+        Self(s.into())
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<&str> for RunId {
+    fn from(s: &str) -> Self {
+        Self(s.into())
+    }
+}
+
+impl From<String> for RunId {
+    fn from(s: String) -> Self {
+        Self(s)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn package_id_basic() {
+        let id = PackageId::new("run-2026-04-08");
+        assert_eq!(id.as_str(), "run-2026-04-08");
+        assert_eq!(format!("{}", id), "run-2026-04-08");
+    }
+
+    #[test]
+    fn ids_serde_transparent() {
+        let id = ContainerId::new("c-001");
+        let json = serde_json::to_string(&id).unwrap();
+        // Should be a bare string, not a wrapper object
+        assert_eq!(json, r#""c-001""#);
+        let back: ContainerId = serde_json::from_str(&json).unwrap();
+        assert_eq!(id, back);
+    }
+
+    #[test]
+    fn ids_orderable() {
+        let mut v = [
+            FilesystemId::new("fs-c"),
+            FilesystemId::new("fs-a"),
+            FilesystemId::new("fs-b"),
+        ];
+        v.sort();
+        assert_eq!(v[0].as_str(), "fs-a");
+        assert_eq!(v[2].as_str(), "fs-c");
+    }
+
+    #[test]
+    fn from_string_and_str() {
+        let _: PackageId = "x".into();
+        let _: PackageId = String::from("y").into();
+    }
+}
