@@ -9,7 +9,6 @@
 resolver = "2"
 members = [
     "lib/stor-retention",
-    "lib/stor-tape",
     "lib/stor-read",
     "lib/stor",
     "lib/content",

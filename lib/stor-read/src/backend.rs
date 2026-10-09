@@ -2,7 +2,7 @@
 
 use crate::commit::{CommitStrategy, CopyStrategy};
 use crate::detect::detect_fs_flavor;
-use pacm_types::PosixFsFlavor;
+use stor_ioc::PosixFsFlavor;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

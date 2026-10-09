@@ -23,4 +23,4 @@ pub mod s3;
 
 pub use backend::{PosixStorage, PrefixedStorage, Storage, StorageError, StorageStats, WormLock, WormMode};
 pub use s3::{ObjectInfo, S3Config, S3Storage};
-pub use pacm_types::PosixFsFlavor;
+pub use stor_ioc::PosixFsFlavor;

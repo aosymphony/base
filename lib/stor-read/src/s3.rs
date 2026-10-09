@@ -41,7 +41,7 @@ use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use pacm_types::PosixFsFlavor;
+use stor_ioc::PosixFsFlavor;
 
 use crate::backend::{Storage, StorageError, StorageStats, WormLock};
 
@@ -87,7 +87,7 @@ pub struct S3Storage {
     client: Client,
     stats: Arc<Mutex<StorageStats>>,
     /// the endpoint's profile, resolved once at build time
-    profile: pacm_types::s3_profile::S3Profile,
+    profile: base_stor::s3_profile::S3Profile,
     /// WHEN THE LAST REQUEST WENT OUT — the profile's request ceiling is
     /// kept on this side too (see `pace`)
     last_request: Mutex<Option<std::time::Instant>>,
@@ -122,7 +122,7 @@ impl S3Storage {
     /// Build a backend with an injected client — lets tests point at a
     /// mock server without HTTPS validation.
     pub fn with_client(config: S3Config, client: Client) -> Self {
-        let profile = pacm_types::s3_profile::S3Profile::named(&config.profile);
+        let profile = base_stor::s3_profile::S3Profile::named(&config.profile);
         Self {
             config,
             client,
@@ -143,13 +143,13 @@ impl S3Storage {
     /// Use an already-resolved profile instead of the one the config's name
     /// selects — for a caller that holds one (a flag the card passed), and
     /// for the tests, which cut parts of a few bytes.
-    pub fn with_profile(mut self, profile: pacm_types::s3_profile::S3Profile) -> Self {
+    pub fn with_profile(mut self, profile: base_stor::s3_profile::S3Profile) -> Self {
         self.profile = profile;
         self
     }
 
     /// The profile this store reads and writes under.
-    pub fn profile(&self) -> &pacm_types::s3_profile::S3Profile {
+    pub fn profile(&self) -> &base_stor::s3_profile::S3Profile {
         &self.profile
     }
 
@@ -957,7 +957,7 @@ mod tests {
     #[test]
     fn a_part_is_the_profiles_floor_raised_to_fit_the_object() {
         let s = store("http://127.0.0.1:1", "b");
-        let mut p = pacm_types::s3_profile::S3Profile::named("rgw");
+        let mut p = base_stor::s3_profile::S3Profile::named("rgw");
         p.multipart_floor = 1000;
         p.max_parts = 10;
         let s = s.with_profile(p);
@@ -967,7 +967,7 @@ mod tests {
         assert_eq!(s.part_size(15_000), 1500);
         // never zero, whatever a profile says
         let z = store("http://127.0.0.1:1", "b").with_profile({
-            let mut p = pacm_types::s3_profile::S3Profile::named("generic");
+            let mut p = base_stor::s3_profile::S3Profile::named("generic");
             p.multipart_floor = 0;
             p.max_parts = 0;
             p
@@ -1011,7 +1011,7 @@ mod tests {
             .with_body("<CompleteMultipartUploadResult><ETag>\"ccc-2\"</ETag></CompleteMultipartUploadResult>")
             .create();
 
-        let mut p = pacm_types::s3_profile::S3Profile::named("rgw");
+        let mut p = base_stor::s3_profile::S3Profile::named("rgw");
         p.multipart_floor = 8;
         p.max_parts = 10_000;
         let s = store(&server.url(), "b").with_profile(p).with_single_put_max(10);
@@ -1049,7 +1049,7 @@ mod tests {
             .with_status(200)
             .with_body("<Error><Code>InternalError</Code></Error>")
             .create();
-        let mut p = pacm_types::s3_profile::S3Profile::named("rgw");
+        let mut p = base_stor::s3_profile::S3Profile::named("rgw");
         p.multipart_floor = 64;
         let s = store(&server.url(), "b").with_profile(p).with_single_put_max(4);
         let err = s.put_object("big", b"01234567").unwrap_err().to_string();
@@ -1063,7 +1063,7 @@ mod tests {
         let mut server = Server::new();
         let busy = server.mock("PUT", "/b/k").with_status(503).expect(1).create();
         let ok = server.mock("PUT", "/b/k").with_status(200).expect(1).create();
-        let mut p = pacm_types::s3_profile::S3Profile::named("generic");
+        let mut p = base_stor::s3_profile::S3Profile::named("generic");
         p.retry_tries = 3;
         p.retry_backoff_ms = 1;
         let s = store(&server.url(), "b").with_profile(p.clone());

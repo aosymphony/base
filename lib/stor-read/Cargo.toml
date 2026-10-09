@@ -12,7 +12,8 @@ name = "base_stor_read"
 path = "src/lib.rs"
 
 [dependencies]
-pacm-types = { git = "https://github.com/bs2910/ao-pacm.git", tag = "v1.0.67" }
+base-stor = { path = "../stor" }
+stor-ioc = { path = "../stor-ioc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

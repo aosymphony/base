@@ -1,7 +1,7 @@
 //! Commit strategy and copy strategy decisions driven by the
 //! filesystem flavor.
 
-use pacm_types::PosixFsFlavor;
+use stor_ioc::PosixFsFlavor;
 
 /// What the writer needs to do after writing a container file to
 /// guarantee its durability.

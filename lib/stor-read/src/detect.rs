@@ -13,7 +13,7 @@
 //! The longest-prefix match is the only correct way to pick the
 //! actual filesystem.
 
-use pacm_types::PosixFsFlavor;
+use stor_ioc::PosixFsFlavor;
 use std::path::Path;
 
 /// One mountinfo entry, the subset we care about.
