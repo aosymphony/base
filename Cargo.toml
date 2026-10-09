@@ -8,6 +8,9 @@
 [workspace]
 resolver = "2"
 members = [
+    "lib/stor-retention",
+    "lib/stor-tape",
+    "lib/stor-read",
     "lib/stor",
     "lib/content",
     "lib/ids",
@@ -31,6 +34,7 @@ authors      = ["AOmation GmbH <info@aomation.de>"]
 readme       = "README.md"
 
 [workspace.dependencies]
+rmp-serde = "1"
 aes-gcm = "0.10"
 async-trait = "0.1"
 axum = "0.7"

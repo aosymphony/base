@@ -238,7 +238,7 @@ fn read_u64(buf: &[u8], p: &mut usize) -> Result<u64, String> {
 use std::io::{Read, Write};
 
 /// Random-access + sequential byte source for a delta base, served in bounded
-/// memory (implemented by `pkng_container::ChunkedBaseReader` over a chunk
+/// memory (implemented by `ctnr_container::ChunkedBaseReader` over a chunk
 /// recipe). Defined here so the codec stays in `pkng-content` (no container dep).
 pub trait BaseSource {
     /// Total base length in bytes.

@@ -1,0 +1,27 @@
+[package]
+name = "base-stor-read"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — the storage backend trait + POSIX backend (NFS-aware I/O strategy) + S3-compatible object-store backend (hand-rolled SigV4) + filesystem-flavor detection. The open half of the retention-storage split (open-core carve §1.2): the storage interface and reference backends; retention policy (tiers/lifecycle) stays in pkng-retention-storage."
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "base_stor_read"
+path = "src/lib.rs"
+
+[dependencies]
+pacm-types = { git = "https://github.com/bs2910/ao-pacm.git", tag = "v1.0.67" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+chrono = { workspace = true, features = ["serde"] }
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
+url.workspace = true
+reqwest = { workspace = true, default-features = false, features = ["blocking", "rustls-tls"] }
+
+[dev-dependencies]
+mockito.workspace = true

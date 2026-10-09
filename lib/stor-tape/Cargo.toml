@@ -1,0 +1,26 @@
+[package]
+name = "base-stor-tape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "AO Platform — native tape backend: the tape catalog (volumes + package placements + logical-delete flags), changer control (mtx / mock / none), a Storage impl writing packages to LTFS volume mounts, and the catalog-integrated TapeChainIndex. See docs/md/architecture.md §Storage backend contract."
+
+[lib]
+name = "base_stor_tape"
+path = "src/lib.rs"
+
+[dependencies]
+pacm-types = { git = "https://github.com/bs2910/ao-pacm.git", tag = "v1.0.67" }
+chpk-chain-index = { git = "https://github.com/bs2910/ao-chpk.git", tag = "v1.0.67" }
+base-stor-retention = { path = "../stor-retention" }
+pacm-columnar = { git = "https://github.com/bs2910/ao-pacm.git", tag = "v1.0.67" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rmp-serde.workspace = true
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+prot-housekeeping = { git = "https://github.com/bs2910/ao-prot.git", tag = "v1.0.67" }

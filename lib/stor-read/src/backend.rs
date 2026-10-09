@@ -1,0 +1,701 @@
+//! Storage backend trait and POSIX implementation.
+
+use crate::commit::{CommitStrategy, CopyStrategy};
+use crate::detect::detect_fs_flavor;
+use pacm_types::PosixFsFlavor;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error("io error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("key not found: {0}")]
+    NotFound(String),
+    #[error("invalid storage key: {0}")]
+    InvalidKey(String),
+    /// A non-POSIX backend (e.g. S3) failed at the protocol/transport
+    /// level — HTTP error, auth rejection, malformed config, etc. The
+    /// string carries the operationally-useful detail.
+    #[error("backend error: {0}")]
+    Backend(String),
+}
+
+/// Statistics returned by a backend after a write or read operation.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StorageStats {
+    pub bytes_written: u64,
+    pub bytes_read: u64,
+    pub objects_written: u64,
+    pub objects_read: u64,
+    pub fsync_calls: u64,
+}
+
+/// Object-lock retention mode for a WORM (write-once-read-many) write.
+/// Maps to S3 Object Lock modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WormMode {
+    /// COMPLIANCE — not even the root account can shorten/remove the lock
+    /// before the retain-until date.
+    Compliance,
+    /// GOVERNANCE — can be bypassed with the special permission.
+    Governance,
+}
+
+impl WormMode {
+    pub fn as_s3(self) -> &'static str {
+        match self {
+            WormMode::Compliance => "COMPLIANCE",
+            WormMode::Governance => "GOVERNANCE",
+        }
+    }
+}
+
+/// A WORM lock to apply to an object: a retention mode + the date until which
+/// the object is immutable.
+#[derive(Debug, Clone)]
+pub struct WormLock {
+    pub mode: WormMode,
+    /// RFC3339 retain-until timestamp (e.g. `2026-07-10T00:00:00Z`).
+    pub retain_until: String,
+}
+
+/// Storage backend trait.
+///
+/// Backends deal in "objects" identified by string keys. The key is
+/// the relative path within the backend's root (for POSIX) or the
+/// object key (for object stores). Backends are responsible for
+/// translating keys to whatever their underlying primitive needs.
+pub trait Storage: Send + Sync {
+    /// Write an object. The object is identified by a key, which is
+    /// a `/`-separated path-like string.
+    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError>;
+
+    /// Write an object **under a WORM object-lock** (write-once). Backends that
+    /// support object lock (e.g. S3 with Object Lock enabled on the bucket)
+    /// apply the retention at write time; others return an error. Default: not
+    /// supported.
+    fn put_object_worm(
+        &self,
+        _key: &str,
+        _data: &[u8],
+        _lock: &WormLock,
+    ) -> Result<StorageStats, StorageError> {
+        Err(StorageError::Backend(
+            "WORM object-lock not supported by this backend".into(),
+        ))
+    }
+
+    /// Read an object by key. Returns `None` if the object doesn't
+    /// exist.
+    fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError>;
+
+    /// Read the byte range `[offset, offset + len)` of the object at `key`.
+    /// Returns `None` if the object doesn't exist, or fewer than `len` bytes if
+    /// the range runs past the object's end (a read starting at/after the end
+    /// yields an empty `Vec`). The default reads the whole object and slices —
+    /// correct but O(object); backends with server-side range reads (S3 `Range`,
+    /// POSIX `seek`) override this for O(len) transfer/memory, which is what makes
+    /// object-store restore bounded (a seeking container reader rides on it).
+    fn get_object_range(
+        &self,
+        key: &str,
+        offset: u64,
+        len: u64,
+    ) -> Result<Option<Vec<u8>>, StorageError> {
+        Ok(self.get_object(key)?.map(|b| {
+            let start = (offset as usize).min(b.len());
+            let end = start.saturating_add(len as usize).min(b.len());
+            b[start..end].to_vec()
+        }))
+    }
+
+    /// Check whether an object exists, without fetching its bytes.
+    fn head_object(&self, key: &str) -> Result<bool, StorageError>;
+
+    /// Delete an object.
+    fn delete_object(&self, key: &str) -> Result<(), StorageError>;
+
+    /// List object keys with a given prefix. The order is
+    /// implementation-defined.
+    fn list_prefix(&self, prefix: &str) -> Result<Vec<String>, StorageError>;
+
+    /// The flavor of filesystem this backend is writing to (for
+    /// POSIX backends) or a synthetic identifier for object backends.
+    fn flavor(&self) -> PosixFsFlavor;
+
+    /// The on-disk root path this backend writes to, when meaningful.
+    /// POSIX backends return `Some(&root)`; object backends return
+    /// `None` (no path semantics — they're keyed by object name).
+    /// Used by callers (e.g. the unpack v9 facade) that need to drive
+    /// path-based walkers over the backend's contents.
+    fn root_path(&self) -> Option<&Path> {
+        None
+    }
+
+    /// Cumulative stats since this backend was created.
+    fn stats(&self) -> StorageStats;
+}
+
+/// POSIX filesystem storage backend.
+///
+/// Writes objects as files under a root directory. Object keys are
+/// translated to relative paths under the root. The backend is
+/// NFS-aware: when the root is on an NFS mount, it uses explicit
+/// `fsync()` after each write and uses parent-directory `fsync()`
+/// after `rename()` operations.
+pub struct PosixStorage {
+    root: PathBuf,
+    flavor: PosixFsFlavor,
+    commit: CommitStrategy,
+    copy: CopyStrategy,
+    stats: Arc<Mutex<StorageStats>>,
+}
+
+impl PosixStorage {
+    /// Create a new backend with auto-detected filesystem flavor.
+    pub fn new(root: impl Into<PathBuf>) -> std::io::Result<Self> {
+        let root = root.into();
+        std::fs::create_dir_all(&root)?;
+        let flavor = detect_fs_flavor(&root);
+        Ok(Self::with_flavor(root, flavor))
+    }
+
+    /// Create a new backend with an explicitly specified flavor.
+    /// Useful in tests, or when the caller has already detected
+    /// the flavor and wants to skip the redundant `/proc` read.
+    pub fn with_flavor(root: PathBuf, flavor: PosixFsFlavor) -> Self {
+        Self {
+            root,
+            flavor,
+            commit: CommitStrategy::for_flavor(flavor),
+            copy: CopyStrategy::for_flavor(flavor),
+            stats: Arc::new(Mutex::new(StorageStats::default())),
+        }
+    }
+
+    /// The filesystem flavor of the root path.
+    pub fn detected_flavor(&self) -> PosixFsFlavor {
+        self.flavor
+    }
+
+    pub fn commit_strategy(&self) -> CommitStrategy {
+        self.commit
+    }
+
+    pub fn copy_strategy(&self) -> CopyStrategy {
+        self.copy
+    }
+
+    fn key_to_path(&self, key: &str) -> Result<PathBuf, StorageError> {
+        if key.is_empty() {
+            return Err(StorageError::InvalidKey("empty key".into()));
+        }
+        if key.contains("..") {
+            return Err(StorageError::InvalidKey(format!("contains ..: {}", key)));
+        }
+        if key.starts_with('/') {
+            return Err(StorageError::InvalidKey(format!("absolute key: {}", key)));
+        }
+        Ok(self.root.join(key))
+    }
+
+    fn bump_stats(&self, f: impl FnOnce(&mut StorageStats)) {
+        if let Ok(mut s) = self.stats.lock() {
+            f(&mut s);
+        }
+    }
+}
+
+impl Storage for PosixStorage {
+    fn root_path(&self) -> Option<&Path> {
+        Some(&self.root)
+    }
+
+    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
+        let path = self.key_to_path(key)?;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        // Write to a temp file in the same directory, then rename.
+        // This gives atomicity even on NFS.
+        let tmp_path = {
+            let mut t = path.clone();
+            let stem = t
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "tmp".into());
+            t.set_file_name(format!(".{}.tmp", stem));
+            t
+        };
+
+        {
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&tmp_path)?;
+            file.write_all(data)?;
+            if self.commit.fsync_file {
+                file.sync_all()?;
+                self.bump_stats(|s| s.fsync_calls += 1);
+            }
+        }
+
+        std::fs::rename(&tmp_path, &path)?;
+
+        // Parent-directory fsync for NFS — open the parent dir and
+        // fsync its file descriptor. Std doesn't have a portable
+        // wrapper for this; we use File::open + sync_all which works
+        // on Linux because the kernel treats fsync(dir_fd) correctly.
+        if self.commit.fsync_parent_dir {
+            if let Some(parent) = path.parent() {
+                // Propagate a failed barrier rather than silently degrading it —
+                // a caller that asked for fsync_parent_dir must not be told the
+                // rename is durable when the barrier didn't happen. Only count a
+                // barrier that actually completed.
+                let dir_file = std::fs::File::open(parent)?;
+                dir_file.sync_all()?;
+                self.bump_stats(|s| s.fsync_calls += 1);
+            }
+        }
+
+        let stats = StorageStats {
+            bytes_written: data.len() as u64,
+            objects_written: 1,
+            ..Default::default()
+        };
+        self.bump_stats(|s| {
+            s.bytes_written += data.len() as u64;
+            s.objects_written += 1;
+        });
+        Ok(stats)
+    }
+
+    fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
+        let path = self.key_to_path(key)?;
+        match std::fs::read(&path) {
+            Ok(data) => {
+                self.bump_stats(|s| {
+                    s.bytes_read += data.len() as u64;
+                    s.objects_read += 1;
+                });
+                Ok(Some(data))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(StorageError::Io(e)),
+        }
+    }
+
+    fn get_object_range(
+        &self,
+        key: &str,
+        offset: u64,
+        len: u64,
+    ) -> Result<Option<Vec<u8>>, StorageError> {
+        use std::io::{Read, Seek, SeekFrom};
+        let path = self.key_to_path(key)?;
+        let mut f = match std::fs::File::open(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(StorageError::Io(e)),
+        };
+        f.seek(SeekFrom::Start(offset)).map_err(StorageError::Io)?;
+        // Read up to `len`; a short read (range past EOF) yields fewer bytes.
+        let mut buf = vec![0u8; len as usize];
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            match f.read(&mut buf[filled..]).map_err(StorageError::Io)? {
+                0 => break,
+                n => filled += n,
+            }
+        }
+        buf.truncate(filled);
+        self.bump_stats(|s| {
+            s.bytes_read += filled as u64;
+            s.objects_read += 1;
+        });
+        Ok(Some(buf))
+    }
+
+    fn head_object(&self, key: &str) -> Result<bool, StorageError> {
+        let path = self.key_to_path(key)?;
+        Ok(path.exists())
+    }
+
+    fn delete_object(&self, key: &str) -> Result<(), StorageError> {
+        let path = self.key_to_path(key)?;
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(StorageError::NotFound(key.into()))
+            }
+            Err(e) => Err(StorageError::Io(e)),
+        }
+    }
+
+    fn list_prefix(&self, prefix: &str) -> Result<Vec<String>, StorageError> {
+        let prefix_path = if prefix.is_empty() {
+            self.root.clone()
+        } else {
+            self.key_to_path(prefix)?
+        };
+        let mut out = Vec::new();
+        // Walk the directory tree below prefix_path and collect
+        // relative paths from self.root.
+        if !prefix_path.exists() {
+            return Ok(out);
+        }
+        walk_dir(&prefix_path, &self.root, &mut out)?;
+        Ok(out)
+    }
+
+    fn flavor(&self) -> PosixFsFlavor {
+        self.flavor
+    }
+
+    fn stats(&self) -> StorageStats {
+        self.stats.lock().map(|s| *s).unwrap_or_default()
+    }
+}
+
+fn walk_dir(
+    dir: &Path,
+    root: &Path,
+    out: &mut Vec<String>,
+) -> Result<(), StorageError> {
+    if !dir.is_dir() {
+        // It might be a single file matching the prefix
+        if dir.is_file() {
+            if let Ok(rel) = dir.strip_prefix(root) {
+                out.push(rel.to_string_lossy().into_owned());
+            }
+        }
+        return Ok(());
+    }
+    let entries = std::fs::read_dir(dir)?;
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        // Skip hidden temp files from in-progress writes
+        if path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .map(|n| n.starts_with('.') && n.ends_with(".tmp"))
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        if path.is_dir() {
+            walk_dir(&path, root, out)?;
+        } else if path.is_file() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                out.push(rel.to_string_lossy().into_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Helper used in unit tests to verify the trait works through
+/// dynamic dispatch. Not part of the public API.
+#[doc(hidden)]
+pub fn put_via_trait(
+    storage: &dyn Storage,
+    key: &str,
+    data: &[u8],
+) -> Result<StorageStats, StorageError> {
+    storage.put_object(key, data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp_root(label: &str) -> PathBuf {
+        let mut p = std::env::temp_dir();
+        p.push(format!(
+            "retention-storage-test-{}-{}",
+            label,
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn cleanup(p: &Path) {
+        let _ = std::fs::remove_dir_all(p);
+    }
+
+    #[test]
+    fn put_and_get_round_trip() {
+        let root = tmp_root("put-get");
+        let s = PosixStorage::new(&root).unwrap();
+        let stats = s.put_object("foo/bar", b"hello").unwrap();
+        assert_eq!(stats.bytes_written, 5);
+        let got = s.get_object("foo/bar").unwrap();
+        assert_eq!(got.as_deref(), Some(&b"hello"[..]));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn get_missing_returns_none() {
+        let root = tmp_root("get-missing");
+        let s = PosixStorage::new(&root).unwrap();
+        let got = s.get_object("nonexistent").unwrap();
+        assert!(got.is_none());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn head_object_existence() {
+        let root = tmp_root("head");
+        let s = PosixStorage::new(&root).unwrap();
+        assert!(!s.head_object("x").unwrap());
+        s.put_object("x", b"y").unwrap();
+        assert!(s.head_object("x").unwrap());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn delete_object() {
+        let root = tmp_root("delete");
+        let s = PosixStorage::new(&root).unwrap();
+        s.put_object("x", b"y").unwrap();
+        assert!(s.head_object("x").unwrap());
+        s.delete_object("x").unwrap();
+        assert!(!s.head_object("x").unwrap());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn delete_missing_errors() {
+        let root = tmp_root("delete-missing");
+        let s = PosixStorage::new(&root).unwrap();
+        let r = s.delete_object("nope");
+        assert!(matches!(r, Err(StorageError::NotFound(_))));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn list_prefix_empty() {
+        let root = tmp_root("list-empty");
+        let s = PosixStorage::new(&root).unwrap();
+        let keys = s.list_prefix("").unwrap();
+        assert!(keys.is_empty());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn list_prefix_finds_objects() {
+        let root = tmp_root("list-find");
+        let s = PosixStorage::new(&root).unwrap();
+        s.put_object("a/1", b"x").unwrap();
+        s.put_object("a/2", b"y").unwrap();
+        s.put_object("b/1", b"z").unwrap();
+        let mut keys = s.list_prefix("a").unwrap();
+        keys.sort();
+        assert_eq!(keys, vec!["a/1", "a/2"]);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn list_prefix_skips_temp_files() {
+        let root = tmp_root("list-tmp");
+        let s = PosixStorage::new(&root).unwrap();
+        // Write something so the dir exists
+        s.put_object("real", b"x").unwrap();
+        // Manually create a leftover temp file
+        std::fs::write(root.join(".real.tmp"), b"junk").unwrap();
+        let keys = s.list_prefix("").unwrap();
+        assert_eq!(keys, vec!["real"]);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn rejects_absolute_keys() {
+        let root = tmp_root("abs");
+        let s = PosixStorage::new(&root).unwrap();
+        let r = s.put_object("/etc/passwd", b"x");
+        assert!(matches!(r, Err(StorageError::InvalidKey(_))));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn rejects_dotdot_in_keys() {
+        let root = tmp_root("dotdot");
+        let s = PosixStorage::new(&root).unwrap();
+        let r = s.put_object("foo/../../../etc/passwd", b"x");
+        assert!(matches!(r, Err(StorageError::InvalidKey(_))));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn rejects_empty_key() {
+        let root = tmp_root("empty");
+        let s = PosixStorage::new(&root).unwrap();
+        let r = s.put_object("", b"x");
+        assert!(matches!(r, Err(StorageError::InvalidKey(_))));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn nested_directory_creation() {
+        let root = tmp_root("nested");
+        let s = PosixStorage::new(&root).unwrap();
+        s.put_object("a/b/c/d/e/f.bin", b"deep").unwrap();
+        let got = s.get_object("a/b/c/d/e/f.bin").unwrap();
+        assert_eq!(got.as_deref(), Some(&b"deep"[..]));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn stats_accumulate() {
+        let root = tmp_root("stats");
+        let s = PosixStorage::new(&root).unwrap();
+        s.put_object("a", b"1234567890").unwrap();
+        s.put_object("b", b"abcdef").unwrap();
+        s.get_object("a").unwrap();
+        let stats = s.stats();
+        assert_eq!(stats.objects_written, 2);
+        assert_eq!(stats.bytes_written, 16);
+        assert_eq!(stats.objects_read, 1);
+        assert_eq!(stats.bytes_read, 10);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn explicit_flavor_for_nfs3() {
+        let root = tmp_root("nfs3");
+        let s = PosixStorage::with_flavor(root.clone(), PosixFsFlavor::for_nfs3());
+        assert_eq!(s.detected_flavor(), PosixFsFlavor::for_nfs3());
+        // The commit strategy should reflect NFSv3 semantics
+        assert!(s.commit_strategy().fsync_parent_dir);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn explicit_flavor_for_nfs42() {
+        let root = tmp_root("nfs42");
+        let s = PosixStorage::with_flavor(root.clone(), PosixFsFlavor::for_nfs4(2));
+        assert_eq!(s.detected_flavor(), PosixFsFlavor::for_nfs4(2));
+        assert!(s.commit_strategy().fsync_parent_dir);
+        assert_eq!(s.copy_strategy(), CopyStrategy::CopyFileRange);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn explicit_flavor_for_lustre() {
+        let root = tmp_root("lustre");
+        let s = PosixStorage::with_flavor(root.clone(), PosixFsFlavor::Lustre);
+        assert_eq!(s.detected_flavor(), PosixFsFlavor::Lustre);
+        // Lustre doesn't need parent-dir fsync
+        assert!(!s.commit_strategy().fsync_parent_dir);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn nfs_flavor_actually_does_writes_through() {
+        // Even though the sandbox isn't on NFS, the NFS-aware code
+        // path should still successfully write a file (the parent
+        // dir fsync is best-effort on non-NFS filesystems)
+        let root = tmp_root("nfs-write");
+        let s = PosixStorage::with_flavor(root.clone(), PosixFsFlavor::for_nfs3());
+        let stats = s.put_object("test", b"hello").unwrap();
+        assert_eq!(stats.bytes_written, 5);
+        let got = s.get_object("test").unwrap();
+        assert_eq!(got.as_deref(), Some(&b"hello"[..]));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn trait_dispatch_works() {
+        // Ensure the Storage trait can be used through dyn dispatch
+        let root = tmp_root("dyn");
+        let s = PosixStorage::new(&root).unwrap();
+        let r = put_via_trait(&s, "key", b"data").unwrap();
+        assert_eq!(r.bytes_written, 4);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn many_small_writes_dont_leak_temp_files() {
+        let root = tmp_root("many");
+        let s = PosixStorage::new(&root).unwrap();
+        for i in 0..50 {
+            s.put_object(&format!("dir/{}", i), format!("data {}", i).as_bytes())
+                .unwrap();
+        }
+        // Verify no .tmp leftovers
+        let keys = s.list_prefix("").unwrap();
+        assert_eq!(keys.len(), 50);
+        for k in &keys {
+            assert!(!k.contains(".tmp"));
+        }
+        cleanup(&root);
+    }
+}
+
+/// A KEY PREFIX over any storage: every key the caller names lives under
+/// `prefix/` on the backend, so one bucket holds many chains the way one
+/// filesystem store holds many chain directories (`s3://data/ao/pacm/chain/
+/// <chain>/<package>/…` mirrors `/data/ao/pacm/chain/<chain>/<package>/…`).
+/// Listing strips the prefix again, so the caller sees its own keys.
+pub struct PrefixedStorage {
+    inner: Box<dyn Storage>,
+    prefix: String,
+}
+
+impl PrefixedStorage {
+    /// `prefix` with or without a trailing slash; empty = no prefix.
+    pub fn new(inner: Box<dyn Storage>, prefix: &str) -> Self {
+        let p = prefix.trim_matches('/');
+        Self { inner, prefix: if p.is_empty() { String::new() } else { format!("{p}/") } }
+    }
+    fn full(&self, key: &str) -> String {
+        format!("{}{}", self.prefix, key.trim_start_matches('/'))
+    }
+}
+
+impl Storage for PrefixedStorage {
+    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
+        self.inner.put_object(&self.full(key), data)
+    }
+    fn put_object_worm(&self, key: &str, data: &[u8], lock: &WormLock) -> Result<StorageStats, StorageError> {
+        self.inner.put_object_worm(&self.full(key), data, lock)
+    }
+    fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
+        self.inner.get_object(&self.full(key))
+    }
+    fn get_object_range(&self, key: &str, offset: u64, len: u64) -> Result<Option<Vec<u8>>, StorageError> {
+        self.inner.get_object_range(&self.full(key), offset, len)
+    }
+    fn head_object(&self, key: &str) -> Result<bool, StorageError> {
+        self.inner.head_object(&self.full(key))
+    }
+    fn delete_object(&self, key: &str) -> Result<(), StorageError> {
+        self.inner.delete_object(&self.full(key))
+    }
+    fn list_prefix(&self, prefix: &str) -> Result<Vec<String>, StorageError> {
+        let full = self.full(prefix);
+        Ok(self
+            .inner
+            .list_prefix(&full)?
+            .into_iter()
+            .map(|k| k.strip_prefix(&self.prefix).map(str::to_string).unwrap_or(k))
+            .collect())
+    }
+    fn flavor(&self) -> PosixFsFlavor {
+        self.inner.flavor()
+    }
+    fn root_path(&self) -> Option<&Path> {
+        None
+    }
+    fn stats(&self) -> StorageStats {
+        self.inner.stats()
+    }
+}

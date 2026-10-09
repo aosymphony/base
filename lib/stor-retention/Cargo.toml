@@ -1,0 +1,24 @@
+[package]
+name = "base-stor-retention"
+version      = { workspace = true }
+edition      = { workspace = true }
+description = "AO Platform — retention POLICY over the storage substrate: tiers, lifecycles, transitions. The commercial half of the retention-storage split; the backend trait + reference implementations live in pkng-storage-read (re-exported here for compatibility)"
+authors      = { workspace = true }
+license      = { workspace = true }
+rust-version = { workspace = true }
+
+[lib]
+name = "base_stor_retention"
+path = "src/lib.rs"
+
+[dependencies]
+pacm-types = { git = "https://github.com/bs2910/ao-pacm.git", tag = "v1.0.67" }
+base-stor-read = { path = "../stor-read" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# S3-compatible object-store backend (hand-rolled SigV4 over reqwest,
+# mirroring objstor-uploader-s3 — no aws-sdk transitive stack).
+chrono = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
