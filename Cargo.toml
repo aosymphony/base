@@ -18,6 +18,7 @@ members = [
     "lib/profile",
     "lib/registry",
     "lib/stor-ioc",
+    "lib/stor-tape",
     # fndn/* and walkers/* extracted to the ao-fndn repo 2026-05-31
     # (the domain layer; ao-base is now the runtime substrate). ir/* went to
     # ao-ir earlier the same day. aoex (the family executor) was split to

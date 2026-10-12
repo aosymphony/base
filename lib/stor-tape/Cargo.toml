@@ -1,0 +1,22 @@
+[package]
+name = "base-stor-tape"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "AO Platform — the native TAPE storage backend: the tape catalog (volumes + package placements + logical-delete flags), changer control (mtx / mock / none) and a Storage impl writing to LTFS volume mounts. A storage backend of the substrate (moved from pacm-tape 2026-10-12 so emit's fan-out writes tape without pacm); the catalog-integrated chain index stays pacm-tape's."
+
+[lib]
+name = "base_stor_tape"
+path = "src/lib.rs"
+
+[dependencies]
+base-stor-retention = { path = "../stor-retention" }
+stor-ioc = { path = "../stor-ioc" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
