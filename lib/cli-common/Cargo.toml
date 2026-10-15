@@ -20,7 +20,7 @@ serde_yaml.workspace = true
 thiserror  = "2"
 base-registry   = { path = "../registry" }
 # the fleet message handler: the structured error is a message (BASE0001E)
-msgh-lib = { git = "https://github.com/bs2910/ao-msgh.git", tag = "v1.0.68" }
+msgh-lib = { git = "https://github.com/bs2910/ao-msgh.git", tag = "v1.0.69" }
 
 [dev-dependencies]
 tempfile = "3"
