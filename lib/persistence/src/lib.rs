@@ -26,11 +26,11 @@
 //! - [`default_kind`] — the per-package per-mode default backend
 //!   factory, encoding the cheat-sheet from the fndn doc.
 //! - [`paths`] module — installation path helpers
-//!   ([`paths::config_path`], [`paths::data_path`],
-//!   [`paths::resolve_backend_path`], [`paths::data_path_or`])
+//!   ([`paths::config_path`], [`paths::state_path`],
+//!   [`paths::resolve_backend_path`], [`paths::state_path_or`])
 //!   for the path-bearing backend variants: config under
 //!   `$AO_HOME/config/<package>/<sub>`, state under
-//!   `$AO_DATA/<package>/<sub>` — never an account's `~/.config`.
+//!   `$AO_HOME/state/<package>/<sub>` — never an account's `~/.config`.
 //! - [`factory`] module — [`BackendFactory<O>`] trait that driver
 //!   crates implement to construct concrete backend instances
 //!   (`Box<dyn KvStore>`, `sqlx::Pool`, etc.) from a [`Backend`]
