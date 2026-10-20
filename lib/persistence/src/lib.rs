@@ -30,7 +30,7 @@
 //!   [`paths::resolve_backend_path`], [`paths::state_path_or`])
 //!   for the path-bearing backend variants: config under
 //!   `$AO_HOME/config/<package>/<sub>`, state under
-//!   `$AO_HOME/state/<package>/<sub>` — never an account's `~/.config`.
+//!   `$AO_DATA/state/<package>/<sub>` — never an account's `~/.config`.
 //! - [`factory`] module — [`BackendFactory<O>`] trait that driver
 //!   crates implement to construct concrete backend instances
 //!   (`Box<dyn KvStore>`, `sqlx::Pool`, etc.) from a [`Backend`]

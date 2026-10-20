@@ -1,4 +1,4 @@
-//! # Installation paths — under AO_HOME, never an account's home
+//! # Installation paths — config and state roots, never an account's home
 //!
 //! Helpers each CLI uses to resolve file-backend paths (the
 //! `Backend::File / Sqlite / Redb / RocksDb` variants) and per-package
@@ -7,18 +7,20 @@
 //! AO places nothing in an account's `~/.config` or `~/.local/share`
 //! (user-ruled 2026-10-19: AO configs and secrets live under the
 //! installation's config area, never the application owner's home).
-//! Everything derives from the installation home `AO_HOME` (default
-//! `/appl/ao`):
+//! Everything derives from the two roots of the deployment layout:
 //!
 //! - **Config** (operator-written settings) →
-//!   `$AO_HOME/config/<package>/<sub>`.
+//!   `$AO_HOME/config/<package>/<sub>`; `AO_HOME` defaults to `/appl/ao`.
 //! - **State** (stores, plans, anything the platform writes) →
-//!   `$AO_HOME/state/<package>/<sub>` (user-ruled 2026-10-20).
+//!   `$AO_DATA/state/<package>/<sub>` (user-ruled 2026-10-20). `AO_DATA`
+//!   has NO default: the installation sets it in `$AO_HOME/config/ao.env`,
+//!   and a guessed root could land state on a share. Unset is an error
+//!   naming the variable.
 //!
 //! ## What this module IS
 //!
 //! - [`config_path(package, sub)`] — `$AO_HOME/config/<package>/<sub>`.
-//! - [`state_path(package, sub)`] — `$AO_HOME/state/<package>/<sub>`.
+//! - [`state_path(package, sub)`] — `$AO_DATA/state/<package>/<sub>`.
 //! - [`resolve_backend_path(backend, package, sub)`] — fills an empty
 //!   or relative path of a path-bearing [`Backend`] with the package's
 //!   state default. Absolute paths pass through unchanged.
@@ -52,48 +54,62 @@ pub fn config_path(package: PackageId, sub: Option<&str>) -> PathBuf {
     join_package(&ao_home().join("config"), package, sub)
 }
 
-/// `$AO_HOME/state/<package>/<sub>`.
-pub fn state_path(package: PackageId, sub: Option<&str>) -> PathBuf {
-    join_package(&ao_home().join("state"), package, sub)
+/// `$AO_DATA`, or an error naming the variable when it is unset.
+pub fn ao_data() -> Result<PathBuf, String> {
+    ao_data_from(std::env::var("AO_DATA").ok())
+}
+
+/// `$AO_DATA/state/<package>/<sub>`; an error when `AO_DATA` is unset.
+pub fn state_path(package: PackageId, sub: Option<&str>) -> Result<PathBuf, String> {
+    Ok(join_package(&ao_data()?.join("state"), package, sub))
 }
 
 /// Resolve a [`Backend`] config value's path field — for the four
 /// path-bearing variants (`File`, `Sqlite`, `Redb`, `RocksDb`) —
-/// against the package's state default (`$AO_HOME/state/<package>/<sub>`)
+/// against the package's state default (`$AO_DATA/state/<package>/<sub>`)
 /// when the operator-supplied path is empty or relative. Absolute
 /// paths and the variants without a path pass through unchanged.
-pub fn resolve_backend_path(backend: Backend, package: PackageId, sub: Option<&str>) -> Backend {
-    let resolve_one = |p: PathBuf| -> PathBuf {
+pub fn resolve_backend_path(backend: Backend, package: PackageId, sub: Option<&str>) -> Result<Backend, String> {
+    let resolve_one = |p: PathBuf| -> Result<PathBuf, String> {
         if p.as_os_str().is_empty() || !p.is_absolute() {
             state_path(package, sub)
         } else {
-            p
+            Ok(p)
         }
     };
-    match backend {
-        Backend::File { path } => Backend::File { path: resolve_one(path) },
-        Backend::Sqlite { path } => Backend::Sqlite { path: resolve_one(path) },
-        Backend::Redb { path } => Backend::Redb { path: resolve_one(path) },
-        Backend::RocksDb { path } => Backend::RocksDb { path: resolve_one(path) },
+    Ok(match backend {
+        Backend::File { path } => Backend::File { path: resolve_one(path)? },
+        Backend::Sqlite { path } => Backend::Sqlite { path: resolve_one(path)? },
+        Backend::Redb { path } => Backend::Redb { path: resolve_one(path)? },
+        Backend::RocksDb { path } => Backend::RocksDb { path: resolve_one(path)? },
         other => other,
-    }
+    })
 }
 
 /// An explicit path (`--plan-store /srv/foo`), else the package's state
-/// default `$AO_HOME/state/<package>/<sub>`.
+/// default `$AO_DATA/state/<package>/<sub>`.
 ///
 /// ```
 /// # use std::path::PathBuf;
 /// # use base_persistence::{PackageId, paths::state_path_or};
 /// let p = state_path_or(Some(PathBuf::from("/srv/foo")), PackageId::Prot, Some("policies"));
-/// assert_eq!(p, PathBuf::from("/srv/foo"));
+/// assert_eq!(p.unwrap(), PathBuf::from("/srv/foo"));
 /// ```
-pub fn state_path_or(explicit: Option<PathBuf>, package: PackageId, sub: Option<&str>) -> PathBuf {
-    explicit.unwrap_or_else(|| state_path(package, sub))
+pub fn state_path_or(explicit: Option<PathBuf>, package: PackageId, sub: Option<&str>) -> Result<PathBuf, String> {
+    match explicit {
+        Some(p) => Ok(p),
+        None => state_path(package, sub),
+    }
 }
 
 fn ao_home_from(v: Option<String>) -> PathBuf {
     PathBuf::from(v.filter(|h| !h.is_empty()).unwrap_or_else(|| DEFAULT_AO_HOME.to_string()))
+}
+
+fn ao_data_from(v: Option<String>) -> Result<PathBuf, String> {
+    v.filter(|d| !d.is_empty()).map(PathBuf::from).ok_or_else(|| {
+        "AO_DATA is not set — AO state lives in $AO_DATA/state/<family>/ (the installation sets it in $AO_HOME/config/ao.env)".to_string()
+    })
 }
 
 fn join_package(root: &Path, package: PackageId, sub: Option<&str>) -> PathBuf {
@@ -143,11 +159,16 @@ mod tests {
     }
 
     #[test]
-    fn state_lives_under_ao_home_state() {
-        let p = join_package(&ao_home_from(None).join("state"), PackageId::Migr, Some("plans"));
-        assert_eq!(p, PathBuf::from("/appl/ao/state/migr/plans"));
-        let p = join_package(&ao_home_from(Some("/opt/ao".into())).join("state"), PackageId::Disc, Some("assets"));
-        assert_eq!(p, PathBuf::from("/opt/ao/state/disc/assets"));
+    fn state_lives_under_ao_data_state() {
+        let p = join_package(&ao_data_from(Some("/dat/ao".into())).unwrap().join("state"), PackageId::Migr, Some("plans"));
+        assert_eq!(p, PathBuf::from("/dat/ao/state/migr/plans"));
+    }
+
+    #[test]
+    fn ao_data_unset_is_an_error_naming_the_variable() {
+        let e = ao_data_from(None).unwrap_err();
+        assert!(e.contains("AO_DATA") && e.contains("ao.env"), "{e}");
+        assert!(ao_data_from(Some(String::new())).is_err());
     }
 
     #[test]
@@ -169,7 +190,7 @@ mod tests {
     #[test]
     fn resolve_backend_path_preserves_absolute_paths() {
         let b = Backend::File { path: PathBuf::from("/srv/explicit/store") };
-        match resolve_backend_path(b, PackageId::Prot, Some("policies")) {
+        match resolve_backend_path(b, PackageId::Prot, Some("policies")).unwrap() {
             Backend::File { path } => assert_eq!(path, PathBuf::from("/srv/explicit/store")),
             other => panic!("expected File, got {other:?}"),
         }
@@ -178,12 +199,12 @@ mod tests {
     #[test]
     fn resolve_backend_path_preserves_non_path_backends() {
         let b = Backend::Postgres { url: "postgresql://x@h/d".into() };
-        assert_eq!(resolve_backend_path(b.clone(), PackageId::Wfen, None), b);
+        assert_eq!(resolve_backend_path(b.clone(), PackageId::Wfen, None).unwrap(), b);
     }
 
     #[test]
     fn state_path_or_explicit_wins() {
         let p = state_path_or(Some(PathBuf::from("/explicit/path")), PackageId::Prot, Some("policies"));
-        assert_eq!(p, PathBuf::from("/explicit/path"));
+        assert_eq!(p.unwrap(), PathBuf::from("/explicit/path"));
     }
 }
