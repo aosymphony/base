@@ -28,7 +28,7 @@ ao-base/
 │                   agent-mode plumbing, structured errors, examples
 ├── persistence/   base-persistence — PersistenceMode + Backend, the
 │                   per-package per-mode default factory
-├── profile/       base-profile — ~/.config/aomation/profiles.yaml,
+├── profile/       base-profile — $AO_HOME/config/profiles.yaml,
 │                   $AO_PROFILE resolution, indirect secret resolution
 ├── registry/      base-registry — per-deployment vendor/engine/variant
 │                   catalogue + per-entry capability flags

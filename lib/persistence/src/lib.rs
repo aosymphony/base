@@ -25,12 +25,12 @@
 //!   every product / utility consumes from operator config.
 //! - [`default_kind`] — the per-package per-mode default backend
 //!   factory, encoding the cheat-sheet from the fndn doc.
-//! - [`xdg`] module — XDG-aware path resolution helpers
-//!   ([`xdg::xdg_config_path`], [`xdg::xdg_data_path`],
-//!   [`xdg::resolve_backend_path`], [`xdg::xdg_config_path_or`])
-//!   for the path-bearing backend variants. Implements the AO
-//!   convention `$XDG_CONFIG_HOME/aomation/<package>/<sub>` with
-//!   the spec'd `$HOME/.config/...` fallback chain.
+//! - [`paths`] module — installation path helpers
+//!   ([`paths::config_path`], [`paths::data_path`],
+//!   [`paths::resolve_backend_path`], [`paths::data_path_or`])
+//!   for the path-bearing backend variants: config under
+//!   `$AO_HOME/config/<package>/<sub>`, state under
+//!   `$AO_DATA/<package>/<sub>` — never an account's `~/.config`.
 //! - [`factory`] module — [`BackendFactory<O>`] trait that driver
 //!   crates implement to construct concrete backend instances
 //!   (`Box<dyn KvStore>`, `sqlx::Pool`, etc.) from a [`Backend`]
@@ -63,7 +63,7 @@
 #![forbid(unsafe_code)]
 
 pub mod factory;
-pub mod xdg;
+pub mod paths;
 
 pub use factory::{BackendFactory, NoopFactory, NoopFactoryError};
 

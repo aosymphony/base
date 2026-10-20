@@ -1,6 +1,6 @@
 //! # profile — profile-based CLI configuration
 //!
-//! Reads `~/.config/aomation/profiles.yaml`, resolves the active
+//! Reads `$AO_HOME/config/profiles.yaml`, resolves the active
 //! profile, and resolves secrets **indirectly** via env vars or
 //! keyring references — never by storing the secret in the config.
 //!
@@ -12,7 +12,7 @@
 //! ## Config file layout
 //!
 //! ```yaml
-//! # ~/.config/aomation/profiles.yaml
+//! # $AO_HOME/config/profiles.yaml
 //! current: prod-eu
 //!
 //! profiles:
@@ -190,18 +190,21 @@ pub enum SecretRef {
 // Paths
 // ═══════════════════════════════════════════════════════════════════
 
-/// Default location of the AO profiles config.
-/// Honours `$AO_CONFIG_HOME` if set; otherwise uses the XDG config
-/// convention: `~/.config/aomation/profiles.yaml` on Linux,
-/// `~/Library/Application Support/aomation/profiles.yaml` on macOS,
-/// `%APPDATA%/aomation/profiles.yaml` on Windows.
+/// Default location of the AO profiles config:
+/// `$AO_CONFIG_HOME/profiles.yaml` when set, else
+/// `$AO_HOME/config/profiles.yaml` (`AO_HOME` defaults to `/appl/ao`).
+/// Never an account's `~/.config` (user-ruled 2026-10-19: AO configs
+/// live under the installation's config area).
 pub fn default_config_path() -> PathBuf {
-    if let Ok(custom) = std::env::var("AO_CONFIG_HOME") {
+    default_config_path_from(std::env::var("AO_CONFIG_HOME").ok(), std::env::var("AO_HOME").ok())
+}
+
+fn default_config_path_from(config_home: Option<String>, ao_home: Option<String>) -> PathBuf {
+    if let Some(custom) = config_home.filter(|c| !c.is_empty()) {
         return PathBuf::from(custom).join("profiles.yaml");
     }
-    let base = dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("~/.config"));
-    base.join("aomation").join("profiles.yaml")
+    let home = ao_home.filter(|h| !h.is_empty()).unwrap_or_else(|| "/appl/ao".to_string());
+    PathBuf::from(home).join("config").join("profiles.yaml")
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -408,6 +411,14 @@ pub fn resolve_with_env(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profiles_live_under_ao_home_config_never_an_account_home() {
+        assert_eq!(default_config_path_from(None, None), PathBuf::from("/appl/ao/config/profiles.yaml"));
+        assert_eq!(default_config_path_from(None, Some("/opt/ao".into())), PathBuf::from("/opt/ao/config/profiles.yaml"));
+        assert_eq!(default_config_path_from(Some("/etc/ao".into()), Some("/opt/ao".into())), PathBuf::from("/etc/ao/profiles.yaml"));
+        assert_eq!(default_config_path_from(Some(String::new()), None), PathBuf::from("/appl/ao/config/profiles.yaml"));
+    }
 
     fn sample_yaml() -> &'static str {
         r#"

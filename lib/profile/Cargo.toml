@@ -1,6 +1,6 @@
 [package]
 name = "base-profile"
-description = "AO Platform — profile-based CLI configuration. Reads ~/.config/aomation/profiles.yaml, resolves the active profile from $AO_PROFILE or the config's `current` field, and resolves secrets indirectly (env vars or keyring references) so credentials never live in CLI flags."
+description = "AO Platform — profile-based CLI configuration. Reads $AO_HOME/config/profiles.yaml, resolves the active profile from $AO_PROFILE or the config's `current` field, and resolves secrets indirectly (env vars or keyring references) so credentials never live in CLI flags."
 version      = { workspace = true }
 edition      = { workspace = true }
 rust-version = { workspace = true }
@@ -12,7 +12,6 @@ name = "base_profile"
 path = "src/lib.rs"
 
 [dependencies]
-dirs.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_yaml.workspace = true
 thiserror   = "2"
