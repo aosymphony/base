@@ -58,7 +58,7 @@ impl StorageLocator {
 /// first-class archive layouts.
 ///
 /// **What is common** (both layouts, identical): the v2 engine. Both use
-/// the columnar `files-virtual` + `files-meta`, direct restore
+/// the columnar `files-location` + `files-meta`, direct restore
 /// (`fold_runs`), content-addressed (or path-named) containers, the
 /// per-container/-filesystem Merkle integrity ladder, and within-container
 /// dedup. A backup chain — full base + incremental deltas linked oldest→
@@ -86,7 +86,7 @@ pub enum ArchiveLayout {
     /// **Each run is a self-contained package directory**, ordered by
     /// its package number (no links between packages):
     /// `<chain-root>/<package_id>/{package-meta.msgpack, files-locked.parquet,
-    /// files-virtual.parquet, files-meta.parquet, containers-meta.msgpack,
+    /// files-location.parquet, files-meta.parquet, containers-meta.msgpack,
     /// containers/}`.
     ///
     /// No shared mutable state — a package is portable and individual

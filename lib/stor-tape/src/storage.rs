@@ -288,7 +288,7 @@ mod tests {
     fn a_package_key_of_the_numbered_layout_names_its_package() {
         assert_eq!(TapeStorage::package_of("packages/12/containers/1/000.pacm.tar"), "packages/12");
         assert_eq!(TapeStorage::package_of("packages/3"), "packages/3");
-        assert_eq!(TapeStorage::package_of("pkg-000001/chain-link.msgpack"), "pkg-000001");
+        assert_eq!(TapeStorage::package_of("pkg-000001/package-meta.msgpack"), "pkg-000001");
     }
 
     fn setup(volumes: &[&str]) -> (tempfile::TempDir, PathBuf, PathBuf) {
