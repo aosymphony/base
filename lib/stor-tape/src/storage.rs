@@ -80,8 +80,14 @@ impl TapeStorage {
         })
     }
 
-    /// The package-id prefix of an object key.
+    /// The package prefix of an object key: its first segment — or, in the
+    /// numbered chain layout (user-ruled 2026-10-24: `packages/<m>/…`), its
+    /// first two, so each package still lands on a volume of its own.
     fn package_of(key: &str) -> &str {
+        if let Some(rest) = key.strip_prefix("packages/") {
+            let m = rest.split('/').next().unwrap_or(rest);
+            return &key[..("packages/".len() + m.len())];
+        }
         key.split('/').next().unwrap_or(key)
     }
 
@@ -277,6 +283,13 @@ mod tests {
     use super::*;
     use crate::catalog::{TapeCatalog, TapeVolume};
     use crate::changer::MockChanger;
+
+    #[test]
+    fn a_package_key_of_the_numbered_layout_names_its_package() {
+        assert_eq!(TapeStorage::package_of("packages/12/containers/1/000.pacm.tar"), "packages/12");
+        assert_eq!(TapeStorage::package_of("packages/3"), "packages/3");
+        assert_eq!(TapeStorage::package_of("pkg-000001/chain-link.msgpack"), "pkg-000001");
+    }
 
     fn setup(volumes: &[&str]) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
