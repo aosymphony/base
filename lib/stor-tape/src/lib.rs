@@ -16,9 +16,14 @@
 //! - **Volume I/O via the LTFS mount** — a loaded volume appears as a
 //!   filesystem at `<mount-root>/<volume-id>` (LTFS, or any per-volume mount);
 //!   [`storage::TapeStorage`] implements the `Storage` trait over that view,
-//!   consulting the catalog for placement and the changer for readiness. Raw
-//!   `st(4)` block I/O is intentionally out of scope — LTFS is the
-//!   interoperable on-tape format.
+//!   consulting the catalog for placement and the changer for readiness.
+//! - **Raw tape** ([`raw`], 2026-10-25: "if tape is concerned the chain data
+//!   has to be written to the tape") — a chain appended straight onto a
+//!   pool of cartridges, no LTFS: the drive abstraction (a file-backed
+//!   emulation for tests, the Linux `st(4)` drive), the self-describing
+//!   on-tape records, the library definitions and [`raw::RawTapeStore`],
+//!   the append-only `Storage` whose transactions commit with their last
+//!   record.
 //!
 //! A storage backend of the substrate (2026-10-12): emit's fan-out writes a
 //! package copy to tape through it, and pacm-tape's `TapeChainIndex` reads the
@@ -31,6 +36,7 @@
 
 pub mod catalog;
 pub mod changer;
+pub mod raw;
 pub mod storage;
 
 pub use catalog::{DeletedMarker, TapeCatalog, TapePlacement, TapeVolume};

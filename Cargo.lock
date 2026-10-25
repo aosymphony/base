@@ -219,8 +219,11 @@ name = "base-stor-tape"
 version = "1.0.0"
 dependencies = [
  "base-stor-retention",
+ "chrono",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "sha2",
  "stor-ioc",
  "tempfile",
  "thiserror",
