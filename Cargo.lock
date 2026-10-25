@@ -1098,7 +1098,7 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/bs2910/ao-msgh.git?tag=v1.0.72#f1b97d6ca9ee1129e3a23ebab907ac95cebec159"
+source = "git+https://github.com/bs2910/ao-msgh.git?tag=v1.0.73#ed404222e85e527052c5b90116964e5f90d22ecf"
 dependencies = [
  "chrono",
  "serde",
