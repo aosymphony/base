@@ -1,4 +1,4 @@
-//! AO-PACM storage backend trait + POSIX backend + S3-compatible
+//! AO-PKMG storage backend trait + POSIX backend + S3-compatible
 //! object-store backend + lifecycle tiering.
 //!
 //! ## Storage unification (Session A3, April 2026)

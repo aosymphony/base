@@ -1,6 +1,6 @@
 //! # content
 //!
-//! Content-addressed storage primitives for the AO-PACM archive layer.
+//! Content-addressed storage primitives for the AO-PKMG archive layer.
 //!
 //! ## Concepts
 //!
@@ -31,7 +31,7 @@
 //! - Its tree-hash construction means partial verification of large
 //!   files is cheap, which matters for the integrity layer in
 //!   `merkle`
-//! - 32-byte output is enough collision resistance for the AO-PACM
+//! - 32-byte output is enough collision resistance for the AO-PKMG
 //!   threat model (deduplication and tamper detection, not
 //!   cryptographic key derivation)
 //! - It has a stable, well-specified format and a reference
@@ -80,7 +80,7 @@ pub const CONTENT_KEY_HEX_LEN: usize = CONTENT_KEY_BYTES * 2;
 
 /// A content-addressing hash that identifies a unique blob of content.
 ///
-/// `ContentKey` is the foundational identifier in the AO-PACM archive
+/// `ContentKey` is the foundational identifier in the AO-PKMG archive
 /// layer. Two blobs with identical bytes produce identical keys,
 /// regardless of when, where, or by whom they were hashed. This
 /// enables deduplication across containers and across archive runs.

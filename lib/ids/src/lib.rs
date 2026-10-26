@@ -47,7 +47,7 @@ macro_rules! id_newtype {
     };
 }
 
-id_newtype!(PackageId, "Identifier for one PacmPackage in a chain (one full archive run).");
+id_newtype!(PackageId, "Identifier for one PkmgPackage in a chain (one full archive run).");
 id_newtype!(FilesystemId, "Identifier for one filesystem within a package.");
 id_newtype!(ContainerId, "Identifier for one container within a filesystem package.");
 id_newtype!(OperatorId, "Identifier for the operator who initiated the run.");

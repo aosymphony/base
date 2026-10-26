@@ -2,7 +2,7 @@
 //! queryable medium: volumes, package→volume placements, and the
 //! medium-specific logical-delete flags. Shared authority between
 //! [`crate::storage::TapeStorage`] (writes placements) and
-//! the tape chain index (`pacm_tape::TapeChainIndex`, reads everything).
+//! the tape chain index (`pkmg_tape::TapeChainIndex`, reads everything).
 //!
 //! Deliberately JSON (not msgpack): the catalog is operator-facing state —
 //! inspectable and, in a disaster, hand-editable. It is a **derived index

@@ -31,7 +31,7 @@
 //!   each committed key is (cartridge, tape file); it is DERIVED: lost, it
 //!   is rebuilt by reading the cartridges' headers.
 //!
-//! Design: `ao-pacm/docs/md/chain-on-tape.md`.
+//! Design: `ao-pkmg/docs/md/chain-on-tape.md`.
 
 pub mod drive;
 pub mod emulated;

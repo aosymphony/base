@@ -7,7 +7,7 @@
 //!   JSON artifact recording the library's volumes, **which volume holds each
 //!   package**, and the medium-specific **logical-delete flags** (the
 //!   architecture's "catalog flag in the tape library's catalog"). The catalog
-//!   is the authority the chain index (pacm-tape) and this storage backend share.
+//!   is the authority the chain index (pkmg-tape) and this storage backend share.
 //! - **Changer control** ([`changer::TapeChanger`]) — load/unload volumes into
 //!   drives. [`changer::MtxChanger`] shells the standard `mtx(1)` tool (SCSI
 //!   media changers); [`changer::MockChanger`] is the in-memory test double;
@@ -26,7 +26,7 @@
 //!   record.
 //!
 //! A storage backend of the substrate (2026-10-12): emit's fan-out writes a
-//! package copy to tape through it, and pacm-tape's `TapeChainIndex` reads the
+//! package copy to tape through it, and pkmg-tape's `TapeChainIndex` reads the
 //! same catalog — neither owns the medium.
 //!
 //! WORM: tape's write-once nature is the medium's own; `put_object_worm`
