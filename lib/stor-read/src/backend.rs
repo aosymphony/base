@@ -642,8 +642,8 @@ mod tests {
 
 /// A KEY PREFIX over any storage: every key the caller names lives under
 /// `prefix/` on the backend, so one bucket holds many chains the way one
-/// filesystem store holds many chain directories (`s3://data/ao/pkmg/chain/
-/// <chain>/<package>/…` mirrors `/data/ao/pkmg/chain/<chain>/<package>/…`).
+/// filesystem store holds many chain directories (`s3://data/ao/pkmg/chains/
+/// <name>/chain/…` mirrors `$AO_DATA/pkmg/chains/<name>/chain/…`).
 /// Listing strips the prefix again, so the caller sees its own keys.
 pub struct PrefixedStorage {
     inner: Box<dyn Storage>,
