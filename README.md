@@ -7,8 +7,8 @@ product CLI needs — kubectl-style command nesting and structured errors
 profile + secret resolution (`profile`), and the vendor/engine/variant
 capability registry (`registry`). This is one of the two AO polyrepo
 floors (the other is `ao-pkmg`). The `aoex` umbrella **executor** that
-fronts the products was split out to its own repo, **`ao-aoex`**, on
-2026-06-06; `ao-base` is now a pure library.
+fronts the products lives in its own repo, **`ao-aoex`**; `ao-base` is a
+pure library.
 
 > **substrate · embedded** · surfaces: **library**
 
@@ -47,10 +47,10 @@ Layout follows [`../ao-ao/LAYOUT-conventions.md`](../ao-ao/LAYOUT-conventions.md
 | `base-profile` | profile-based config + indirect secret resolution |
 | `base-registry` | vendor/engine/variant registry + capability flags |
 
-The `fndn/` + `walkers/` domain layer was split out to **ao-fndn**,
-the migration IR family to **ao-irpr** (then `ao-ir`), and the per-product vocabulary to
-**ao-onto** (then `ao-syst`) (all 2026-05-31); the PKMG archive format lives in **ao-pkmg**
-(the other floor). `ao-base` is now purely the runtime substrate.
+The `fndn/` + `walkers/` domain layer lives in **ao-fndn**, the
+migration IR family in **ao-irpr**, and the per-product vocabulary in
+**ao-onto**; the PKMG archive format lives in **ao-pkmg** (the other
+floor). `ao-base` is purely the runtime substrate.
 
 ## Dependencies / Dependents
 
