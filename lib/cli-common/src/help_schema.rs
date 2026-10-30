@@ -4,9 +4,12 @@
 //! emits a JSON schema suitable for AI agents and tooling that
 //! want to discover what a CLI can do without scraping prose.
 //!
-//! Used by the agent-mode help path: when `--help` is invoked and
-//! `AgentMode::help` is `HelpFormat::Json`, the CLI emits this
-//! schema instead of clap's textual output.
+//! Used by the machine help path: when `--help` is invoked AND the
+//! caller ASKED for machine-readable help ([`wants_json_help`]:
+//! `--output json`, `--agent`, or `AO_MODE=agent`), the CLI emits this
+//! schema instead of clap's textual output. A piped stdout or an
+//! agent-framework variable (`AI_AGENT`, `CLAUDE_CODE`, …) alone no
+//! longer turns help into JSON: help is text unless asked for.
 //!
 //! ## Output shape
 //!
@@ -242,10 +245,40 @@ pub fn emit_json_help(schema: &HelpSchema) -> std::io::Result<()> {
     std::io::stdout().lock().write_all(s.as_bytes())
 }
 
-/// True if the current agent mode requests JSON help output.
-/// Pass to callers that want a single check at the `--help` site.
-pub fn wants_json_help(mode: &crate::agent_mode::AgentMode) -> bool {
-    matches!(mode.help, crate::agent_mode::HelpFormat::Json)
+/// True when this process's `--help` must answer the JSON schema —
+/// ONLY when the caller asked for it: `--output json` (or
+/// `--output=json`), `--agent`, or `AO_MODE=agent`; `--human` /
+/// `--output text|yaml` after them ask for text again (the last word
+/// wins). The AUTO-DETECTED agent mode (a piped stdout, `AI_AGENT`,
+/// `CLAUDE_CODE`, …) does NOT turn help into JSON: `aoex <family>
+/// --help` printed the schema to every pipe and every agent shell,
+/// and the router's `help` (which reads `--help` through a pipe)
+/// printed it even at a terminal. `mode` is kept for the callers'
+/// signature; the detected mode is not consulted.
+pub fn wants_json_help(_mode: &crate::agent_mode::AgentMode) -> bool {
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    asks_json_help(&argv, std::env::var("AO_MODE").ok().as_deref())
+}
+
+/// The rule of [`wants_json_help`] over an explicit argv (without the
+/// program name) and the value of `AO_MODE`.
+pub fn asks_json_help(argv: &[String], ao_mode: Option<&str>) -> bool {
+    let mut json = ao_mode == Some("agent");
+    let mut words = argv.iter().map(String::as_str);
+    while let Some(w) = words.next() {
+        match w {
+            "--" => break,
+            "--agent" | "--output=json" => json = true,
+            "--human" | "--output=text" | "--output=yaml" => json = false,
+            "--output" => match words.next() {
+                Some("json") => json = true,
+                Some(_) => json = false,
+                None => {}
+            },
+            _ => {}
+        }
+    }
+    json
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -431,13 +464,29 @@ mod tests {
             "verbose.env should be omitted, got {:?}", verbose.get("env"));
     }
 
+    fn words(s: &str) -> Vec<String> {
+        s.split_whitespace().map(String::from).collect()
+    }
+
     #[test]
-    fn wants_json_help_respects_agent_mode_help_field() {
-        use crate::agent_mode::{AgentMode, HelpFormat};
-        let mut m = AgentMode::HUMAN;
-        assert!(!wants_json_help(&m));
-        m.help = HelpFormat::Json;
-        assert!(wants_json_help(&m));
+    fn help_is_text_unless_json_is_asked_for() {
+        // a plain --help (piped or under an agent: the argv is all there
+        // is) is text
+        assert!(!asks_json_help(&words("--help"), None));
+        assert!(!asks_json_help(&words("help"), None));
+        assert!(!asks_json_help(&words("--help"), Some("auto")));
+        assert!(!asks_json_help(&words("--help"), Some("human")));
+        // asked for: --output json, --agent, AO_MODE=agent
+        assert!(asks_json_help(&words("--help --output json"), None));
+        assert!(asks_json_help(&words("--output=json --help"), None));
+        assert!(asks_json_help(&words("--agent --help"), None));
+        assert!(asks_json_help(&words("--help"), Some("agent")));
+        // the last word wins; text asked for again
+        assert!(!asks_json_help(&words("--help --output text"), Some("agent")));
+        assert!(!asks_json_help(&words("--agent --human --help"), None));
+        assert!(!asks_json_help(&words("--output json --output yaml --help"), None));
+        // after `--` nothing is an option
+        assert!(!asks_json_help(&words("--help -- --output json"), None));
     }
 
     #[test]
