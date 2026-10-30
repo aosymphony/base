@@ -53,9 +53,9 @@ macro_rules! id_newtype {
 /// Identifier for one package in a chain — ITS NUMBER (user-ruled
 /// 2026-10-30: "the package names are numbers: 1,2,3,..."): `1`, `2`, `3`, …
 /// in the package's metadata, its directory (`packages/<m>`), every message,
-/// table and input. The spelling before that ruling (`pkg-000003`) is not
-/// read ("readers should not accept pkg-000003") — [`PackageId::parse`]
-/// refuses it by name.
+/// table and input. Two other spellings are refused by name
+/// ([`PackageId::parse`]): the one before that ruling (`pkg-000003`) and a
+/// timestamp id (`pkg-20261024T101500123456Z`) — no pack writes one.
 ///
 /// Ids ORDER BY NUMBER (`9` before `10`); an id without a number sorts
 /// after every numbered one.
@@ -85,8 +85,8 @@ impl PackageId {
     }
     /// A package id as an INPUT names it (`--package-id 3`): a number,
     /// written as its number (`03` → `3`). The spelling before the numbers
-    /// (`pkg-000003`) is refused by name. An id that is no number at all
-    /// (a `--package-id-format timestamp` id) is taken as written.
+    /// (`pkg-000003`) and a timestamp id (`pkg-20261024T101500123456Z`) are
+    /// refused by name. Any other id that is no number is taken as written.
     pub fn parse(s: &str) -> Result<Self, String> {
         let t = s.trim();
         if t.is_empty() {
@@ -98,8 +98,29 @@ impl PackageId {
         if let Some(n) = legacy_sequence_number(t) {
             return Err(format!("package id {t:?}: a package is named by its number — {n}, not {t}"));
         }
+        if is_timestamp_package_id(t) {
+            return Err(timestamp_package_id_refusal(t));
+        }
         Ok(Self(t.to_string()))
     }
+}
+
+/// A TIMESTAMP package id (`pkg-20261024T101500123456Z`) — only to REFUSE it
+/// by name: package ids are numbers, and no pack writes a timestamp id.
+pub fn is_timestamp_package_id(id: &str) -> bool {
+    let Some(rest) = id.strip_prefix("pkg-").and_then(|r| r.strip_suffix('Z')) else { return false };
+    let Some((date, time)) = rest.split_once('T') else { return false };
+    date.len() == 8
+        && time.len() >= 6
+        && date.bytes().all(|b| b.is_ascii_digit())
+        && time.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The refusal of a timestamp package id — the same words wherever one is met.
+pub fn timestamp_package_id_refusal(id: &str) -> String {
+    format!(
+        "package id {id:?}: a timestamp package id — package ids are numbers (1, 2, 3, …); no reader knows a timestamp id: pack the source into a new chain"
+    )
 }
 
 /// The OLD sequence spelling `pkg-000003` (→ 3) — only to REFUSE it by
@@ -189,7 +210,10 @@ mod tests {
         assert!(e.contains("3, not pkg-000003"), "{e}");
         assert!(PackageId::parse("pkg-3").is_err());
         assert!(PackageId::parse("").is_err());
-        assert_eq!(PackageId::parse("pkg-20261024T101500123456Z").unwrap().as_str(), "pkg-20261024T101500123456Z");
+        let e = PackageId::parse("pkg-20261024T101500123456Z").unwrap_err();
+        assert!(e.contains("a timestamp package id"), "{e}");
+        assert!(is_timestamp_package_id("pkg-20261024T101500123456Z"));
+        assert!(!is_timestamp_package_id("pkg-000003") && !is_timestamp_package_id("3"));
         let mut v = vec![PackageId::new("10"), PackageId::new("x"), PackageId::new("9"), PackageId::new("1")];
         v.sort();
         assert_eq!(v.iter().map(|p| p.as_str()).collect::<Vec<_>>(), ["1", "9", "10", "x"]);
