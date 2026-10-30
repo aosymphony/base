@@ -18,6 +18,9 @@ macro_rules! id_newtype {
         #[serde(transparent)]
         pub struct $name(pub String);
 
+        id_newtype!(@common $name);
+    };
+    (@common $name:ident) => {
         impl $name {
             pub fn new(s: impl Into<String>) -> Self {
                 Self(s.into())
@@ -47,7 +50,87 @@ macro_rules! id_newtype {
     };
 }
 
-id_newtype!(PackageId, "Identifier for one PkmgPackage in a chain (one full archive run).");
+/// Identifier for one package in a chain — ITS NUMBER (user-ruled
+/// 2026-10-30: "the package names are numbers: 1,2,3,..."): `1`, `2`, `3`, …
+/// in the package's metadata, its directory (`packages/<m>`), every message,
+/// table and input. The spelling before that ruling (`pkg-000003`) is not
+/// read ("readers should not accept pkg-000003") — [`PackageId::parse`]
+/// refuses it by name.
+///
+/// Ids ORDER BY NUMBER (`9` before `10`); an id without a number sorts
+/// after every numbered one.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PackageId(pub String);
+
+id_newtype!(@common PackageId);
+
+/// The number a package id IS: `3` → 3; `None` for anything else (0,
+/// a sign, a prefix — the old `pkg-000003` included).
+pub fn package_number(id: &str) -> Option<u64> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    id.parse::<u64>().ok().filter(|n| *n > 0)
+}
+
+impl PackageId {
+    /// The id of package number `n`: `n` itself.
+    pub fn from_number(n: u64) -> Self {
+        Self(n.to_string())
+    }
+    /// Its number ([`package_number`]).
+    pub fn number(&self) -> Option<u64> {
+        package_number(&self.0)
+    }
+    /// A package id as an INPUT names it (`--package-id 3`): a number,
+    /// written as its number (`03` → `3`). The spelling before the numbers
+    /// (`pkg-000003`) is refused by name. An id that is no number at all
+    /// (a `--package-id-format timestamp` id) is taken as written.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        let t = s.trim();
+        if t.is_empty() {
+            return Err("package id: empty — expected a package number (1, 2, 3, …)".into());
+        }
+        if let Some(n) = package_number(t) {
+            return Ok(Self::from_number(n));
+        }
+        if let Some(n) = legacy_sequence_number(t) {
+            return Err(format!("package id {t:?}: a package is named by its number — {n}, not {t}"));
+        }
+        Ok(Self(t.to_string()))
+    }
+}
+
+/// The OLD sequence spelling `pkg-000003` (→ 3) — only to REFUSE it by
+/// name ([`PackageId::parse`]); never read as a package.
+pub fn legacy_sequence_number(id: &str) -> Option<u64> {
+    package_number(id.strip_prefix("pkg-")?)
+}
+
+impl std::str::FromStr for PackageId {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        Self::parse(s)
+    }
+}
+
+impl PartialOrd for PackageId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for PackageId {
+    /// By number (`9` before `10`); an id without one after every number.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self.number(), other.number()) {
+            (Some(a), Some(b)) => a.cmp(&b).then_with(|| self.0.cmp(&other.0)),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => self.0.cmp(&other.0),
+        }
+    }
+}
 id_newtype!(FilesystemId, "Identifier for one filesystem within a package.");
 id_newtype!(ContainerId, "Identifier for one container within a filesystem package.");
 id_newtype!(OperatorId, "Identifier for the operator who initiated the run.");
@@ -93,6 +176,24 @@ impl From<String> for RunId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_id_is_its_number() {
+        assert_eq!(package_number("3"), Some(3));
+        for none in ["pkg-000003", "pkg-3", "0", "", "-1", "3a", " 3"] {
+            assert_eq!(package_number(none), None, "{none}");
+        }
+        assert_eq!(PackageId::from_number(3).as_str(), "3");
+        assert_eq!(PackageId::parse(" 03 ").unwrap(), PackageId::from_number(3));
+        let e = PackageId::parse("pkg-000003").unwrap_err();
+        assert!(e.contains("3, not pkg-000003"), "{e}");
+        assert!(PackageId::parse("pkg-3").is_err());
+        assert!(PackageId::parse("").is_err());
+        assert_eq!(PackageId::parse("pkg-20261024T101500123456Z").unwrap().as_str(), "pkg-20261024T101500123456Z");
+        let mut v = vec![PackageId::new("10"), PackageId::new("x"), PackageId::new("9"), PackageId::new("1")];
+        v.sort();
+        assert_eq!(v.iter().map(|p| p.as_str()).collect::<Vec<_>>(), ["1", "9", "10", "x"]);
+    }
 
     #[test]
     fn package_id_basic() {
