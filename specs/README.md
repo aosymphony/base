@@ -10,4 +10,4 @@ points that act on these trees live in `scripts/`.
 | `deploy/` | deployment content per category — Dockerfile, manifests, chart, units |
 | `test/` | the CLI and GUI scenario suites |
 
-Driven by `scripts/run.sh`, `scripts/deploy.sh` and `scripts/test.sh`.
+Driven by `scripts/aoex.sh`: its verbs `run`, `install`, `uninstall`, `verify` and `test`.
