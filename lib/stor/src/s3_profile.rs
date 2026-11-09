@@ -91,42 +91,27 @@ impl S3Profile {
 
     /// Every profile the walker knows, `generic` first.
     pub fn all() -> Vec<S3Profile> {
-        vec![
-            Self::generic(),
-            Self::named("aws"),
-            Self::named("rgw"),
-            Self::named("minio"),
-            Self::named("storagegrid"),
-            Self::named("flashblade"),
-            Self::named("pacific"),
-            Self::named("wasabi"),
-            Self::named("b2"),
-            Self::named("gcs"),
-        ]
+        PROFILES.iter().map(|d| Self::named(d.name)).collect()
     }
 
     /// The names an operator may declare.
     pub fn names() -> Vec<&'static str> {
-        vec![
-            "generic",
-            "aws",
-            "rgw",
-            "minio",
-            "storagegrid",
-            "flashblade",
-            "pacific",
-            "wasabi",
-            "b2",
-            "gcs",
-        ]
+        PROFILES.iter().map(|d| d.name).collect()
+    }
+
+    /// The profile a declared name or alias stands for — `None` for a name
+    /// no profile answers to (which [`S3Profile::named`] takes as `generic`).
+    pub fn canonical(name: &str) -> Option<&'static str> {
+        let n = name.trim().to_ascii_lowercase();
+        PROFILES.iter().find(|d| d.name == n || d.aliases.contains(&n.as_str())).map(|d| d.name)
     }
 
     /// Resolve a declared name. An unknown name is NOT an error — it is
     /// the conservative profile, and the run says so.
     pub fn named(name: &str) -> Self {
         let g = Self::generic();
-        match name.trim().to_ascii_lowercase().as_str() {
-            "aws" | "s3" | "amazon" => Self {
+        match Self::canonical(name).unwrap_or("generic") {
+            "aws" => Self {
                 name: "aws".into(),
                 about: "AWS S3".into(),
                 max_keys: 1000,
@@ -140,7 +125,7 @@ impl S3Profile {
             // S3 on the wire. The bucket index is sharded, so a smaller page
             // is answered faster and more evenly; the region in the
             // signature is ignored; a single-part ETag is the body's md5.
-            "rgw" | "ceph" | "ceph-rgw" | "rados" => Self {
+            "rgw" => Self {
                 name: "rgw".into(),
                 about: "Ceph RADOS Gateway — the S3 gateway of a Ceph cluster".into(),
                 max_keys: 500,
@@ -160,7 +145,7 @@ impl S3Profile {
                 multipart_floor: 5 * 1024 * 1024,
                 ..g
             },
-            "storagegrid" | "netapp-storagegrid" => Self {
+            "storagegrid" => Self {
                 name: "storagegrid".into(),
                 about: "NetApp StorageGRID — an ILM policy stands behind the bucket".into(),
                 max_keys: 500,
@@ -172,7 +157,7 @@ impl S3Profile {
                 retry_backoff_ms: 400,
                 ..g
             },
-            "flashblade" | "purefb" | "pure-flashblade" => Self {
+            "flashblade" => Self {
                 name: "flashblade".into(),
                 about: "Pure Storage FlashBlade S3".into(),
                 max_keys: 1000,
@@ -182,7 +167,7 @@ impl S3Profile {
                 multipart_floor: 5 * 1024 * 1024,
                 ..g
             },
-            "pacific" | "huawei-pacific" | "oceanstor-pacific" => Self {
+            "pacific" => Self {
                 name: "pacific".into(),
                 about: "Huawei OceanStor Pacific S3".into(),
                 max_keys: 1000,
@@ -205,7 +190,7 @@ impl S3Profile {
                 retry_backoff_ms: 500,
                 ..g
             },
-            "b2" | "backblaze" | "backblaze-b2" => Self {
+            "b2" => Self {
                 name: "b2".into(),
                 about: "Backblaze B2 through its S3-compatible API".into(),
                 max_keys: 1000,
@@ -220,7 +205,7 @@ impl S3Profile {
                 retry_backoff_ms: 500,
                 ..g
             },
-            "gcs" | "google" => Self {
+            "gcs" => Self {
                 name: "gcs".into(),
                 about: "Google Cloud Storage through its S3 interoperability API".into(),
                 max_keys: 1000,
@@ -233,6 +218,61 @@ impl S3Profile {
             _ => g,
         }
     }
+}
+
+/// ONE PROFILE'S IDENTITY: the name an operator declares, the aliases it
+/// answers to as well, and the vendor and product it stands for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileDef {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub vendor: &'static str,
+    pub product: &'static str,
+}
+
+/// THE PROFILES — the one list (user-asked 2026-11-08: "show also the s3
+/// gateway with the different profiles as providers"): every name, alias,
+/// vendor and product, `generic` first. [`S3Profile::named`] resolves its
+/// aliases here, [`profile_list`] lists it with each profile's limits, and
+/// `aoex pkmg s3 profiles` and the GUI's Providers ▸ S3 gateway show it.
+pub const PROFILES: &[ProfileDef] = &[
+    ProfileDef { name: "generic", aliases: &[], vendor: "any", product: "an S3-compatible endpoint that has not said which it is" },
+    ProfileDef { name: "aws", aliases: &["s3", "amazon"], vendor: "Amazon Web Services", product: "Amazon S3" },
+    ProfileDef { name: "rgw", aliases: &["ceph", "ceph-rgw", "rados"], vendor: "Ceph (IBM / Red Hat, the Ceph Foundation)", product: "Ceph RADOS Gateway" },
+    ProfileDef { name: "minio", aliases: &[], vendor: "MinIO", product: "MinIO Object Storage" },
+    ProfileDef { name: "storagegrid", aliases: &["netapp-storagegrid"], vendor: "NetApp", product: "StorageGRID" },
+    ProfileDef { name: "flashblade", aliases: &["purefb", "pure-flashblade"], vendor: "Pure Storage", product: "FlashBlade S3" },
+    ProfileDef { name: "pacific", aliases: &["huawei-pacific", "oceanstor-pacific"], vendor: "Huawei", product: "OceanStor Pacific S3" },
+    ProfileDef { name: "wasabi", aliases: &[], vendor: "Wasabi Technologies", product: "Wasabi Hot Cloud Storage" },
+    ProfileDef { name: "b2", aliases: &["backblaze", "backblaze-b2"], vendor: "Backblaze", product: "B2 Cloud Storage (S3-compatible API)" },
+    ProfileDef { name: "gcs", aliases: &["google"], vendor: "Google Cloud", product: "Cloud Storage (S3 interoperability API)" },
+];
+
+/// One row of [`profile_list`]: a profile's identity and its limits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProfileEntry {
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub vendor: String,
+    pub product: String,
+    /// the limits and trust flags: page size (`max_keys`), multipart floor
+    /// and parts, retries, rate limit, addressing, region, ETag, ranged GET
+    pub profile: S3Profile,
+}
+
+/// EVERY PROFILE WITH ITS LIMITS, in the list's order (`generic` first) —
+/// the single source the S3 gateway's provider rows are made from.
+pub fn profile_list() -> Vec<ProfileEntry> {
+    PROFILES
+        .iter()
+        .map(|d| ProfileEntry {
+            name: d.name.to_string(),
+            aliases: d.aliases.iter().map(|a| a.to_string()).collect(),
+            vendor: d.vendor.to_string(),
+            product: d.product.to_string(),
+            profile: S3Profile::named(d.name),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -272,5 +312,34 @@ mod tests {
             assert_eq!(S3Profile::named(n).name, n, "{n}");
         }
         assert_eq!(S3Profile::all().len(), S3Profile::names().len());
+    }
+
+    #[test]
+    fn the_list_is_the_table_with_its_limits() {
+        let l = profile_list();
+        assert_eq!(l.first().map(|e| e.name.as_str()), Some("generic"));
+        assert_eq!(l.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), S3Profile::names());
+        for e in &l {
+            assert_eq!(e.profile.name, e.name, "{} resolves to itself", e.name);
+            assert!(!e.vendor.is_empty() && !e.product.is_empty(), "{}", e.name);
+            for a in &e.aliases {
+                assert_eq!(S3Profile::named(a).name, e.name, "alias {a}");
+            }
+        }
+        let rgw = l.iter().find(|e| e.name == "rgw").unwrap();
+        assert_eq!(rgw.aliases, ["ceph", "ceph-rgw", "rados"]);
+        assert_eq!(rgw.profile.multipart_floor, 5 * 1024 * 1024);
+        // no alias is claimed twice, and none is another profile's name
+        let mut seen = std::collections::BTreeSet::new();
+        for d in PROFILES {
+            assert!(seen.insert(d.name), "{}", d.name);
+        }
+        for d in PROFILES {
+            for a in d.aliases {
+                assert!(seen.insert(a), "alias {a} claimed twice");
+            }
+        }
+        assert_eq!(S3Profile::canonical(" Ceph "), Some("rgw"));
+        assert_eq!(S3Profile::canonical("nobody"), None);
     }
 }
