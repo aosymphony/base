@@ -672,7 +672,7 @@ mod tests {
     fn error_emits_prose_on_human() {
         let mut buf = Vec::new();
         let err = StructuredError::new("dashboard_not_found", "no dashboard X")
-            .with_hint("try aoex obsv dashboards list")
+            .with_hint("try aoex lens dashboards list")
             .with_code("E404");
         emit_error_to(&mut buf, &AgentMode::HUMAN, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
@@ -681,7 +681,7 @@ mod tests {
         let lines: Vec<&str> = s.lines().collect();
         assert_eq!(lines.len(), 3, "{s}");
         assert!(lines[0].starts_with("BASE0001E ") && lines[0].ends_with("no dashboard X"), "{s}");
-        assert!(lines[1].starts_with("BASE0002I ") && lines[1].ends_with("hint: try aoex obsv dashboards list"), "{s}");
+        assert!(lines[1].starts_with("BASE0002I ") && lines[1].ends_with("hint: try aoex lens dashboards list"), "{s}");
         assert!(lines[2].starts_with("BASE0003I ") && lines[2].ends_with("code: E404"), "{s}");
     }
 
@@ -689,7 +689,7 @@ mod tests {
     fn error_emits_json_on_agent() {
         let mut buf = Vec::new();
         let err = StructuredError::new("dashboard_not_found", "no dashboard X")
-            .with_hint("try aoex obsv dashboards list");
+            .with_hint("try aoex lens dashboards list");
         emit_error_to(&mut buf, &AgentMode::AGENT, &err).unwrap();
         let s = String::from_utf8(buf).unwrap();
         // the one line carries the id, and its text IS the envelope
@@ -697,7 +697,7 @@ mod tests {
         let json = &s[s.find('{').unwrap()..];
         let parsed: serde_json::Value = serde_json::from_str(json.trim()).unwrap();
         assert_eq!(parsed["error"], "dashboard_not_found");
-        assert_eq!(parsed["hint"], "try aoex obsv dashboards list");
+        assert_eq!(parsed["hint"], "try aoex lens dashboards list");
         // code is None → omitted in JSON due to skip_serializing_if
         assert!(parsed.get("code").is_none());
     }
