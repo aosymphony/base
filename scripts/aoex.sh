@@ -7,5 +7,5 @@
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export AO_REPO_ROOT="$here/.."
-export AO_AO_ROOT="${AO_AO_ROOT:-$(cd "$here/../../ao-ao" 2>/dev/null && pwd || echo "$here/../../ao-ao")}"
+export AO_AO_ROOT="${AO_AO_ROOT:-$(cd "$here/../../ao" 2>/dev/null && pwd || echo "$here/../../ao")}"
 exec "${AO_FLEET_SCRIPTS:-$AO_AO_ROOT/scripts}/aoex.sh" "$@"
