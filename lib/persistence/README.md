@@ -3,7 +3,7 @@
 Uniform configurable persistence layer — type vocabulary every AO platform product and utility uses to configure where its persistent state lives.
 
 This crate is the **skeleton** behind the directive captured in
-[`crates/fndn/docs/persistence.md`](../../../ao-fndn/docs/persistence.md): every product / utility ships a `[persistence]` config block with mode-aware defaults; operators choose a deployment mode (`local`, `in_memory`, `distributed`, `clustered`) and the platform applies the right per-package default backend for that mode.
+[`crates/fndn/docs/persistence.md`](../../../fndn/docs/persistence.md): every product / utility ships a `[persistence]` config block with mode-aware defaults; operators choose a deployment mode (`local`, `in_memory`, `distributed`, `clustered`) and the platform applies the right per-package default backend for that mode.
 
 ## Public API
 
