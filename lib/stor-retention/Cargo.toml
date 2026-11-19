@@ -12,14 +12,11 @@ name = "base_stor_retention"
 path = "src/lib.rs"
 
 [dependencies]
-base-stor = { path = "../stor" }
 
 base-stor-read = { path = "../stor-read" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-thiserror = "2"
 # S3-compatible object-store backend (hand-rolled SigV4 over reqwest,
 # mirroring objstor-uploader-s3 — no aws-sdk transitive stack).
-chrono = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
