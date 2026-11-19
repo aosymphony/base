@@ -460,7 +460,7 @@ mod tests {
         let parsed: serde_json::Value = serde_json::from_str(&s).unwrap();
         let flags = parsed["commands"][""]["flags"].as_array().unwrap();
         let verbose = flags.iter().find(|f| f["name"] == "verbose").unwrap();
-        assert!(verbose.get("env").is_none() || verbose["env"].is_null() == false,
+        assert!(verbose.get("env").is_none() || !verbose["env"].is_null(),
             "verbose.env should be omitted, got {:?}", verbose.get("env"));
     }
 

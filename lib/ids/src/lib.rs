@@ -214,7 +214,7 @@ mod tests {
         assert!(e.contains("a timestamp package id"), "{e}");
         assert!(is_timestamp_package_id("pkg-20261024T101500123456Z"));
         assert!(!is_timestamp_package_id("pkg-000003") && !is_timestamp_package_id("3"));
-        let mut v = vec![PackageId::new("10"), PackageId::new("x"), PackageId::new("9"), PackageId::new("1")];
+        let mut v = [PackageId::new("10"), PackageId::new("x"), PackageId::new("9"), PackageId::new("1")];
         v.sort();
         assert_eq!(v.iter().map(|p| p.as_str()).collect::<Vec<_>>(), ["1", "9", "10", "x"]);
     }

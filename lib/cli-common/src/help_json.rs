@@ -116,7 +116,7 @@ pub fn command_to_schema(cmd: &Command) -> CommandSchema {
         .map(command_to_schema)
         .collect();
 
-    let description = cmd.get_about().map(|s| strip_styled(s));
+    let description = cmd.get_about().map(strip_styled);
 
     CommandSchema {
         name: cmd.get_name().to_string(),
@@ -134,7 +134,7 @@ fn arg_to_flag(arg: &Arg) -> FlagSchema {
         .map(|os| os.to_string_lossy().to_string());
     let env = arg.get_env()
         .map(|os| os.to_string_lossy().to_string());
-    let description = arg.get_help().map(|s| strip_styled(s));
+    let description = arg.get_help().map(strip_styled);
     let choices: Vec<String> = arg.get_possible_values()
         .iter()
         .map(|pv| pv.get_name().to_string())
@@ -157,7 +157,7 @@ fn arg_to_positional(arg: &Arg) -> PositionalSchema {
         name: arg.get_id().as_str().to_string(),
         arg_type: infer_positional_type(arg),
         required: arg.is_required_set(),
-        description: arg.get_help().map(|s| strip_styled(s)),
+        description: arg.get_help().map(strip_styled),
     }
 }
 

@@ -411,6 +411,66 @@ pub fn put_via_trait(
     storage.put_object(key, data)
 }
 
+/// A KEY PREFIX over any storage: every key the caller names lives under
+/// `prefix/` on the backend, so one bucket holds many chains the way one
+/// filesystem store holds many chain directories (`s3://data/ao/pkmg/chains/
+/// <name>/chain/…` mirrors `$AO_DATA/pkmg/chains/<name>/chain/…`).
+/// Listing strips the prefix again, so the caller sees its own keys.
+pub struct PrefixedStorage {
+    inner: Box<dyn Storage>,
+    prefix: String,
+}
+
+impl PrefixedStorage {
+    /// `prefix` with or without a trailing slash; empty = no prefix.
+    pub fn new(inner: Box<dyn Storage>, prefix: &str) -> Self {
+        let p = prefix.trim_matches('/');
+        Self { inner, prefix: if p.is_empty() { String::new() } else { format!("{p}/") } }
+    }
+    fn full(&self, key: &str) -> String {
+        format!("{}{}", self.prefix, key.trim_start_matches('/'))
+    }
+}
+
+impl Storage for PrefixedStorage {
+    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
+        self.inner.put_object(&self.full(key), data)
+    }
+    fn put_object_worm(&self, key: &str, data: &[u8], lock: &WormLock) -> Result<StorageStats, StorageError> {
+        self.inner.put_object_worm(&self.full(key), data, lock)
+    }
+    fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
+        self.inner.get_object(&self.full(key))
+    }
+    fn get_object_range(&self, key: &str, offset: u64, len: u64) -> Result<Option<Vec<u8>>, StorageError> {
+        self.inner.get_object_range(&self.full(key), offset, len)
+    }
+    fn head_object(&self, key: &str) -> Result<bool, StorageError> {
+        self.inner.head_object(&self.full(key))
+    }
+    fn delete_object(&self, key: &str) -> Result<(), StorageError> {
+        self.inner.delete_object(&self.full(key))
+    }
+    fn list_prefix(&self, prefix: &str) -> Result<Vec<String>, StorageError> {
+        let full = self.full(prefix);
+        Ok(self
+            .inner
+            .list_prefix(&full)?
+            .into_iter()
+            .map(|k| k.strip_prefix(&self.prefix).map(str::to_string).unwrap_or(k))
+            .collect())
+    }
+    fn flavor(&self) -> PosixFsFlavor {
+        self.inner.flavor()
+    }
+    fn root_path(&self) -> Option<&Path> {
+        None
+    }
+    fn stats(&self) -> StorageStats {
+        self.inner.stats()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -637,65 +697,5 @@ mod tests {
             assert!(!k.contains(".tmp"));
         }
         cleanup(&root);
-    }
-}
-
-/// A KEY PREFIX over any storage: every key the caller names lives under
-/// `prefix/` on the backend, so one bucket holds many chains the way one
-/// filesystem store holds many chain directories (`s3://data/ao/pkmg/chains/
-/// <name>/chain/…` mirrors `$AO_DATA/pkmg/chains/<name>/chain/…`).
-/// Listing strips the prefix again, so the caller sees its own keys.
-pub struct PrefixedStorage {
-    inner: Box<dyn Storage>,
-    prefix: String,
-}
-
-impl PrefixedStorage {
-    /// `prefix` with or without a trailing slash; empty = no prefix.
-    pub fn new(inner: Box<dyn Storage>, prefix: &str) -> Self {
-        let p = prefix.trim_matches('/');
-        Self { inner, prefix: if p.is_empty() { String::new() } else { format!("{p}/") } }
-    }
-    fn full(&self, key: &str) -> String {
-        format!("{}{}", self.prefix, key.trim_start_matches('/'))
-    }
-}
-
-impl Storage for PrefixedStorage {
-    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
-        self.inner.put_object(&self.full(key), data)
-    }
-    fn put_object_worm(&self, key: &str, data: &[u8], lock: &WormLock) -> Result<StorageStats, StorageError> {
-        self.inner.put_object_worm(&self.full(key), data, lock)
-    }
-    fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
-        self.inner.get_object(&self.full(key))
-    }
-    fn get_object_range(&self, key: &str, offset: u64, len: u64) -> Result<Option<Vec<u8>>, StorageError> {
-        self.inner.get_object_range(&self.full(key), offset, len)
-    }
-    fn head_object(&self, key: &str) -> Result<bool, StorageError> {
-        self.inner.head_object(&self.full(key))
-    }
-    fn delete_object(&self, key: &str) -> Result<(), StorageError> {
-        self.inner.delete_object(&self.full(key))
-    }
-    fn list_prefix(&self, prefix: &str) -> Result<Vec<String>, StorageError> {
-        let full = self.full(prefix);
-        Ok(self
-            .inner
-            .list_prefix(&full)?
-            .into_iter()
-            .map(|k| k.strip_prefix(&self.prefix).map(str::to_string).unwrap_or(k))
-            .collect())
-    }
-    fn flavor(&self) -> PosixFsFlavor {
-        self.inner.flavor()
-    }
-    fn root_path(&self) -> Option<&Path> {
-        None
-    }
-    fn stats(&self) -> StorageStats {
-        self.inner.stats()
     }
 }
