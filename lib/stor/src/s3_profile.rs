@@ -3,10 +3,7 @@
 //! THE HOME OF THE TABLE (2026-09-23): an S3 profile is a property of an
 //! ENDPOINT, and `Endpoint` lives here, so this is where the profiles
 //! belong — pack reads it for a source and a target alike, and ao-extr's
-//! walker takes the same table. Until the next cohort cut ao-extr still
-//! carries its own copy (it depends on this crate by a frozen tag, so a new
-//! type here is not visible to it yet); at the cut its copy goes and it
-//! re-exports this one. Keep the two in step until then.
+//! walker takes the same table.
 //!
 //! USER-RULED 2026-09-23: "one walker with many profiles, one profile for
 //! rgw, minio, …". The S3 protocol is one — list, head, ranged get — and
