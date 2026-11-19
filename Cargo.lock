@@ -171,7 +171,6 @@ dependencies = [
  "serde_yaml",
  "tempfile",
  "thiserror",
- "tracing",
 ]
 
 [[package]]
@@ -206,12 +205,9 @@ dependencies = [
 name = "base-stor-retention"
 version = "1.0.0"
 dependencies = [
- "base-stor",
  "base-stor-read",
- "chrono",
  "serde",
  "serde_json",
- "thiserror",
 ]
 
 [[package]]
@@ -1101,7 +1097,7 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.0.75#114522ab22e258f103697064fe479abc06a13dd2"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.0.76#616482628d171965a5f71bf94062af8934c9a6b6"
 dependencies = [
  "chrono",
  "serde",
