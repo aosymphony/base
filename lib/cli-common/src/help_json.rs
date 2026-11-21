@@ -20,7 +20,7 @@
 //!
 //! ```json
 //! {
-//!   "name": "aoex-lens",
+//!   "name": "aoex-obsv",
 //!   "description": "Manage observability manifests: dashboards, rules, views.",
 //!   "flags": [
 //!     {"name": "kv-path", "type": "path", "required": false,
@@ -297,7 +297,7 @@ mod tests {
     use clap::{Arg, Command};
 
     fn sample_cmd() -> Command {
-        Command::new("aoex-lens")
+        Command::new("aoex-obsv")
             .about("Manage observability manifests")
             .arg(Arg::new("kv-path")
                 .long("kv-path")
@@ -340,7 +340,7 @@ mod tests {
     #[test]
     fn walks_top_level_command() {
         let schema = command_to_schema(&sample_cmd());
-        assert_eq!(schema.name, "aoex-lens");
+        assert_eq!(schema.name, "aoex-obsv");
         assert_eq!(schema.description.as_deref(), Some("Manage observability manifests"));
     }
 
@@ -397,39 +397,39 @@ mod tests {
 
     #[test]
     fn wants_help_json_detects_flag() {
-        let argv = vec!["aoex-lens".into(), "--help-json".into()];
+        let argv = vec!["aoex-obsv".into(), "--help-json".into()];
         assert!(wants_help_json(&argv));
     }
 
     #[test]
     fn wants_help_json_detects_equals_form() {
-        let argv = vec!["aoex-lens".into(), "--help=json".into()];
+        let argv = vec!["aoex-obsv".into(), "--help=json".into()];
         assert!(wants_help_json(&argv));
     }
 
     #[test]
     fn wants_help_json_false_when_absent() {
-        let argv = vec!["aoex-lens".into(), "dashboards".into(), "list".into()];
+        let argv = vec!["aoex-obsv".into(), "dashboards".into(), "list".into()];
         assert!(!wants_help_json(&argv));
     }
 
     #[test]
     fn subcommand_path_extracts_leading_words() {
-        let argv = vec!["aoex-lens".into(), "dashboards".into(), "list".into(),
+        let argv = vec!["aoex-obsv".into(), "dashboards".into(), "list".into(),
                         "--help-json".into()];
         assert_eq!(subcommand_path(&argv), vec!["dashboards", "list"]);
     }
 
     #[test]
     fn subcommand_path_stops_at_flag() {
-        let argv = vec!["aoex-lens".into(), "dashboards".into(), "-v".into(),
+        let argv = vec!["aoex-obsv".into(), "dashboards".into(), "-v".into(),
                         "list".into()];
         assert_eq!(subcommand_path(&argv), vec!["dashboards"]);
     }
 
     #[test]
     fn subcommand_path_empty_for_top_level_only() {
-        let argv = vec!["aoex-lens".into(), "--help-json".into()];
+        let argv = vec!["aoex-obsv".into(), "--help-json".into()];
         assert_eq!(subcommand_path(&argv), Vec::<String>::new());
     }
 
@@ -455,7 +455,7 @@ mod tests {
     fn find_subcommand_returns_root_for_empty_path() {
         let cmd = sample_cmd();
         let target = find_subcommand(&cmd, &[]);
-        assert_eq!(target.unwrap().get_name(), "aoex-lens");
+        assert_eq!(target.unwrap().get_name(), "aoex-obsv");
     }
 
     // ── JSON serialisation ─────────────────────────────────────
@@ -465,7 +465,7 @@ mod tests {
         let schema = command_to_schema(&sample_cmd());
         let json = serde_json::to_string(&schema).unwrap();
         // Basic structural spot-checks
-        assert!(json.contains("\"name\":\"aoex-lens\""));
+        assert!(json.contains("\"name\":\"aoex-obsv\""));
         assert!(json.contains("\"subcommands\""));
         assert!(json.contains("\"dashboards\""));
     }
@@ -487,7 +487,7 @@ mod tests {
 
     #[test]
     fn handle_help_json_returns_false_when_not_requested() {
-        let argv = vec!["aoex-lens".into(), "dashboards".into(), "list".into()];
+        let argv = vec!["aoex-obsv".into(), "dashboards".into(), "list".into()];
         let cmd = sample_cmd();
         let handled = handle_help_json(&argv, &cmd).unwrap();
         assert!(!handled);
@@ -496,5 +496,5 @@ mod tests {
     // Note: a test that asserts the actual stdout would require
     // capturing println!; skipped here because the emission
     // behaviour is exercised via integration tests at the
-    // aoex-lens binary level.
+    // aoex-obsv binary level.
 }
