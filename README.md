@@ -68,7 +68,7 @@ git tag:
 - **rust-dependents:** the family executor `ao-aoex` (for
   `base-cli-common`), `ao-pkmg` (the package format, the other floor),
   and the products that build their CLIs on the substrate — `ao-wfen`,
-  `ao-mftr`, `ao-lens`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`,
+  `ao-mftr`, `ao-obsv`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`,
   `ao-disc`, `ao-prot`, `ao-migr`.
 
 Not part of the workflow graph — a library repo integrates through the
