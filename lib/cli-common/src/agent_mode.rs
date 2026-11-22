@@ -10,6 +10,9 @@
 //! - **Precedence** (high to low): CLI flag > AO-specific env var >
 //!   agent-framework env var (`AI_AGENT`, `CLAUDE_CODE`, `CURSOR`,
 //!   `AIDER`) > pipe detection > interactive TTY → human default.
+//! - **The caller's terminal**: a typed command the router hands to the
+//!   workflow engine runs with its stdout read through the engine's pipe;
+//!   that call answers for the caller's terminal ([`stdout_is_terminal`]).
 //!
 //! ## Typical use
 //!
@@ -231,8 +234,46 @@ impl EnvProbeTrait for EnvProbe {
         std::env::var(key).ok()
     }
     fn stdout_is_tty(&self) -> bool {
-        io::stdout().is_terminal()
+        stdout_is_terminal()
     }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// The caller's terminal through the engine's hand-over
+// ═══════════════════════════════════════════════════════════════════
+
+/// Set by the family router when it hands a typed call to the workflow
+/// engine: `1` when the router's own standard output is a terminal.
+pub const CALLER_TTY_ENV: &str = "AO_STDOUT_TTY";
+
+/// The call the router handed to the engine, its arguments joined by
+/// `\x1f` (the router's own mark of the call it hands over).
+pub const HANDOVER_CALL_ENV: &str = "AO_WF_HANDOVER_CALL";
+
+/// IS A PERSON WATCHING THIS PROCESS'S STANDARD OUTPUT? A terminal on fd 1,
+/// or the handed-over call of a caller at a terminal: the router hands a
+/// typed command to the workflow engine, which runs it as its step with
+/// stdout read through a pipe and relayed line by line to the caller's
+/// terminal. That process is the call itself (its arguments are the
+/// router's [`HANDOVER_CALL_ENV`]) and [`CALLER_TTY_ENV`] says whether the
+/// caller's stdout is a terminal, so it answers as it would have answered
+/// the caller. Every other process under it — a step of a composition, a
+/// command whose output another one parses — has other arguments and keeps
+/// the pipe's answer.
+pub fn stdout_is_terminal() -> bool {
+    if io::stdout().is_terminal() {
+        return true;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    caller_terminal(&|k| std::env::var(k).ok(), &args)
+}
+
+/// The pure rule of [`stdout_is_terminal`] past fd 1: the caller's terminal
+/// is this process's when it is the handed-over call.
+pub fn caller_terminal(env: &dyn Fn(&str) -> Option<String>, args: &[String]) -> bool {
+    env(CALLER_TTY_ENV).is_some_and(|v| v.trim() == "1")
+        && !args.is_empty()
+        && env(HANDOVER_CALL_ENV).is_some_and(|k| k == args.join("\x1f"))
 }
 
 /// Hash-map-backed probe for unit tests.
@@ -534,6 +575,25 @@ impl AgentFlags {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── the caller's terminal through the hand-over ──────────────
+    #[test]
+    fn the_handed_over_call_answers_for_the_callers_terminal() {
+        let args: Vec<String> = ["list", "metrics"].iter().map(|s| s.to_string()).collect();
+        let env = |tty: &'static str, call: &'static str| {
+            move |k: &str| match k {
+                CALLER_TTY_ENV if !tty.is_empty() => Some(tty.to_string()),
+                HANDOVER_CALL_ENV if !call.is_empty() => Some(call.to_string()),
+                _ => None,
+            }
+        };
+        assert!(caller_terminal(&env("1", "list\x1fmetrics"), &args), "the call of a caller at a terminal");
+        assert!(!caller_terminal(&env("0", "list\x1fmetrics"), &args), "a caller whose stdout is a pipe");
+        assert!(!caller_terminal(&env("", "list\x1fmetrics"), &args), "no mark: the pipe's answer");
+        assert!(!caller_terminal(&env("1", "backup\x1f--source\x1f/s"), &args), "a process under another call (a step, a parsed command)");
+        assert!(!caller_terminal(&env("1", ""), &args), "no hand-over");
+        assert!(!caller_terminal(&env("1", ""), &[]), "no arguments");
+    }
 
     // ── detection ────────────────────────────────────────────────
     #[test]
