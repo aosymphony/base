@@ -437,6 +437,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "crlt-lib"
+version = "1.0.0"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.1#333277b42a8f97c897e502329bb9525212fade44"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_yaml",
+ "thiserror",
+]
+
+[[package]]
 name = "crypto-common"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1097,9 +1108,10 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.0#2ce4bc344af16403e217fd929edfa0feddbe60dc"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.1#344b2502453fb5130f68f9af932b19dd54fe4f2c"
 dependencies = [
  "chrono",
+ "crlt-lib",
  "serde",
  "serde_json",
  "serde_yaml",
