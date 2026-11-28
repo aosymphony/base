@@ -797,7 +797,7 @@ mod tests {
     fn a_package_spans_cartridges_when_one_is_full() {
         let (t, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         // room for a label and a few records per cartridge
-        let s = open(t.path(), st.path(), Some("20K"), &["E1", "E2", "E3"]);
+        let s = open(t.path(), st.path(), Some("20KiB"), &["E1", "E2", "E3"]);
         let body = vec![5u8; 6000];
         s.put_object("packages/1/containers/1/a.pacm.tar", &body).unwrap();
         s.put_object("packages/1/containers/2/b.pacm.tar", &body).unwrap();
@@ -815,11 +815,11 @@ mod tests {
         // rebuilt from the tapes: the commit on the later cartridge names
         // the members on the earlier one
         std::fs::remove_file(st.path().join(CATALOG_FILENAME)).unwrap();
-        let r = open(t.path(), st.path(), Some("20K"), &["E1", "E2", "E3"]);
+        let r = open(t.path(), st.path(), Some("20KiB"), &["E1", "E2", "E3"]);
         assert_eq!(r.catalog().objects, c.objects);
         // the pool full: refused by name
         drop((s, r));
-        let s = open(t.path(), st.path(), Some("20K"), &["E1", "E2", "E3"]);
+        let s = open(t.path(), st.path(), Some("20KiB"), &["E1", "E2", "E3"]);
         let mut err = None;
         for i in 0..20 {
             if let Err(e) = s.put_object(&format!("packages/2/containers/{i}/x.pacm.tar"), &body) {
@@ -833,7 +833,7 @@ mod tests {
     #[test]
     fn a_record_larger_than_a_cartridge_is_refused_without_burning_the_pool() {
         let (t, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let s = open(t.path(), st.path(), Some("64K"), &["E1", "E2"]);
+        let s = open(t.path(), st.path(), Some("64KiB"), &["E1", "E2"]);
         let e = s.put_object("packages/1/containers/1/big.pacm.tar", &vec![1u8; 100_000]).unwrap_err().to_string();
         assert!(e.contains("do not fit on one cartridge"), "{e}");
         assert_eq!(s.catalog().volumes.len(), 1, "the next cartridge is not touched");
