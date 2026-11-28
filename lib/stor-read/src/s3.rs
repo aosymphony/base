@@ -729,26 +729,7 @@ fn extract_objects(body: &str) -> Vec<ObjectInfo> {
 
 /// `YYYY-MM-DDTHH:MM:SS[.fff]Z` → Unix seconds; 0 when it does not parse.
 fn rfc3339_to_unix(s: &str) -> i64 {
-    let s = s.trim_end_matches('Z');
-    let (date, time) = match s.split_once('T') {
-        Some(x) => x,
-        None => return 0,
-    };
-    let d: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
-    let t: Vec<i64> = time.split('.').next().unwrap_or("").split(':').filter_map(|x| x.parse().ok()).collect();
-    if d.len() != 3 || t.len() != 3 {
-        return 0;
-    }
-    let (y, m, day) = (d[0], d[1], d[2]);
-    // days from civil (Howard Hinnant)
-    let y2 = if m <= 2 { y - 1 } else { y };
-    let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
-    let yoe = y2 - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    days * 86_400 + t[0] * 3_600 + t[1] * 60 + t[2]
+    fndn_prim::time::parse_rfc3339_or_utc(s).unwrap_or(0)
 }
 
 /// WHAT IS WORTH ANOTHER ATTEMPT: the gateway saying "too many" (429) or
@@ -1220,5 +1201,41 @@ mod tests {
         let c = cfg("http://x", "b");
         let json = serde_json::to_string(&c).unwrap();
         assert!(!json.contains("wJalrXUtnFEMI"));
+    }
+}
+
+/// `rfc3339_to_unix` before `fndn_prim::time` (the old copy) against the primitive over
+/// the shared corpus: the answers differ only by the expected divergences.
+#[cfg(test)]
+mod civil_differential_rfc3339_to_unix {
+    #[allow(unused_imports)]
+    use super::*;
+
+    fn legacy_rfc3339_to_unix(s: &str) -> i64 {
+        let s = s.trim_end_matches('Z');
+        let (date, time) = match s.split_once('T') {
+            Some(x) => x,
+            None => return 0,
+        };
+        let d: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
+        let t: Vec<i64> = time.split('.').next().unwrap_or("").split(':').filter_map(|x| x.parse().ok()).collect();
+        if d.len() != 3 || t.len() != 3 {
+            return 0;
+        }
+        let (y, m, day) = (d[0], d[1], d[2]);
+        // days from civil (Howard Hinnant)
+        let y2 = if m <= 2 { y - 1 } else { y };
+        let era = if y2 >= 0 { y2 } else { y2 - 399 } / 400;
+        let yoe = y2 - era * 400;
+        let mp = (m + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        days * 86_400 + t[0] * 3_600 + t[1] * 60 + t[2]
+    }
+
+    #[test]
+    fn same_as_before() {
+        fndn_prim::fixtures::assert_reader_divergences("civil", "op/base lib/stor-read s3.rs rfc3339_to_unix", &fndn_prim::fixtures::rfc3339_texts(), |s| legacy_rfc3339_to_unix(s), |s| super::rfc3339_to_unix(s), &[("offset", "an offset is ignored"), ("separator", "a space or lower-case t"), ("malformed", "trailing text")]);
     }
 }
