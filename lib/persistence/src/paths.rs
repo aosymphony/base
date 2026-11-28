@@ -12,10 +12,14 @@
 //! - **Config** (operator-written settings) →
 //!   `$AO_HOME/config/<package>/<sub>`; `AO_HOME` defaults to `/appl/ao`.
 //! - **State** (stores, plans, anything the platform writes) →
-//!   `$AO_DATA/state/<package>/<sub>` (user-ruled 2026-10-20). `AO_DATA`
-//!   has NO default: the installation sets it in `$AO_HOME/config/ao.env`,
-//!   and a guessed root could land state on a share. Unset is an error
-//!   naming the variable.
+//!   `$AO_DATA/state/<package>/<sub>` (user-ruled 2026-10-20).
+//!
+//! Both roots are the fleet's one resolution, `fndn_prim::place`: AO_DATA is
+//! the variable, else the `AO_DATA=` line of `$AO_HOME/config/ao.env` (where
+//! the installation sets it), else the documented `/dat/ao`; under a test
+//! (a cargo variable, or a binary inside a cargo target directory) never the
+//! live estate, but the scratch `ao-data-unset-<uid>`. The environment is
+//! read at each call.
 //!
 //! ## What this module IS
 //!
@@ -34,12 +38,9 @@
 use crate::{Backend, PackageId};
 use std::path::{Path, PathBuf};
 
-/// The default installation home when `AO_HOME` is unset.
-pub const DEFAULT_AO_HOME: &str = "/appl/ao";
-
-/// `$AO_HOME` (default [`DEFAULT_AO_HOME`]).
-pub fn ao_home() -> PathBuf {
-    ao_home_from(std::env::var("AO_HOME").ok())
+/// The roots now (`fndn_prim::place`, see the module).
+fn roots() -> fndn_prim::Roots {
+    fndn_prim::Roots::resolve(&|k| std::env::var(k).ok(), &|p| std::fs::read_to_string(p).ok(), std::env::current_exe().ok().as_deref())
 }
 
 /// `$AO_HOME/config/<package>/<sub>`.
@@ -51,17 +52,13 @@ pub fn ao_home() -> PathBuf {
 /// assert!(p.ends_with("config/prot/policies"));
 /// ```
 pub fn config_path(package: PackageId, sub: Option<&str>) -> PathBuf {
-    join_package(&ao_home().join("config"), package, sub)
+    join_package(&roots().home().join("config"), package, sub)
 }
 
-/// `$AO_DATA`, or an error naming the variable when it is unset.
-pub fn ao_data() -> Result<PathBuf, String> {
-    ao_data_from(std::env::var("AO_DATA").ok())
-}
-
-/// `$AO_DATA/state/<package>/<sub>`; an error when `AO_DATA` is unset.
+/// `$AO_DATA/state/<package>/<sub>` (AO_DATA resolved as the module says;
+/// it no longer fails: an unset AO_DATA takes ao.env's, else the default).
 pub fn state_path(package: PackageId, sub: Option<&str>) -> Result<PathBuf, String> {
-    Ok(join_package(&ao_data()?.join("state"), package, sub))
+    Ok(join_package(&roots().data().join("state"), package, sub))
 }
 
 /// Resolve a [`Backend`] config value's path field — for the four
@@ -102,16 +99,6 @@ pub fn state_path_or(explicit: Option<PathBuf>, package: PackageId, sub: Option<
     }
 }
 
-fn ao_home_from(v: Option<String>) -> PathBuf {
-    PathBuf::from(v.filter(|h| !h.is_empty()).unwrap_or_else(|| DEFAULT_AO_HOME.to_string()))
-}
-
-fn ao_data_from(v: Option<String>) -> Result<PathBuf, String> {
-    v.filter(|d| !d.is_empty()).map(PathBuf::from).ok_or_else(|| {
-        "AO_DATA is not set — AO state lives in $AO_DATA/state/<family>/ (the installation sets it in $AO_HOME/config/ao.env)".to_string()
-    })
-}
-
 fn join_package(root: &Path, package: PackageId, sub: Option<&str>) -> PathBuf {
     let p = root.join(package_dir(package));
     match sub {
@@ -145,36 +132,98 @@ fn package_dir(p: PackageId) -> &'static str {
 mod tests {
     use super::*;
 
+    fn resolve(vars: &[(&str, &str)], ao_env: Option<&str>, exe: Option<&str>) -> fndn_prim::Roots {
+        let env = |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        let read = |p: &Path| ao_env.filter(|_| p.ends_with("config/ao.env")).map(str::to_string);
+        fndn_prim::Roots::resolve(&env, &read, exe.map(Path::new))
+    }
+
     #[test]
     fn ao_home_defaults_to_appl_ao() {
-        assert_eq!(ao_home_from(None), PathBuf::from("/appl/ao"));
-        assert_eq!(ao_home_from(Some(String::new())), PathBuf::from("/appl/ao"));
-        assert_eq!(ao_home_from(Some("/opt/ao".into())), PathBuf::from("/opt/ao"));
+        let installed = Some("/appl/ao/bin/aoex-prot");
+        assert_eq!(resolve(&[], None, installed).home(), Path::new("/appl/ao"));
+        assert_eq!(resolve(&[("AO_HOME", "")], None, installed).home(), Path::new("/appl/ao"));
+        assert_eq!(resolve(&[("AO_HOME", "/opt/ao")], None, installed).home(), Path::new("/opt/ao"));
     }
 
     #[test]
     fn config_lives_under_ao_home_config() {
-        let p = join_package(&ao_home_from(Some("/opt/ao".into())).join("config"), PackageId::Migr, Some("plans"));
+        let p = join_package(&resolve(&[("AO_HOME", "/opt/ao")], None, None).home().join("config"), PackageId::Migr, Some("plans"));
         assert_eq!(p, PathBuf::from("/opt/ao/config/migr/plans"));
     }
 
     #[test]
     fn state_lives_under_ao_data_state() {
-        let p = join_package(&ao_data_from(Some("/dat/ao".into())).unwrap().join("state"), PackageId::Migr, Some("plans"));
+        let p = join_package(&resolve(&[("AO_DATA", "/dat/ao")], None, None).data().join("state"), PackageId::Migr, Some("plans"));
         assert_eq!(p, PathBuf::from("/dat/ao/state/migr/plans"));
     }
 
+    /// AO_DATA unset: the installation's ao.env, else the documented
+    /// default — and under a test never the live estate.
     #[test]
-    fn ao_data_unset_is_an_error_naming_the_variable() {
-        let e = ao_data_from(None).unwrap_err();
-        assert!(e.contains("AO_DATA") && e.contains("ao.env"), "{e}");
-        assert!(ao_data_from(Some(String::new())).is_err());
+    fn ao_data_unset_takes_ao_env_then_the_default_never_the_live_estate_under_test() {
+        let installed = Some("/appl/ao/bin/aoex-prot");
+        assert_eq!(resolve(&[], Some("AO_DATA=/srv/ao"), installed).data(), Path::new("/srv/ao"));
+        assert_eq!(resolve(&[], None, installed).data(), Path::new("/dat/ao"));
+        let t = resolve(&[("CARGO_MANIFEST_DIR", "/w")], Some("AO_DATA=/srv/ao"), installed);
+        assert!(t.under_test() && t.data() != Path::new("/dat/ao") && t.data() != Path::new("/srv/ao"), "{}", t.data().display());
+        // this process is a cargo test: state_path never lands on the estate
+        if std::env::var("AO_DATA").map_or(true, |d| d.trim().is_empty()) {
+            let p = state_path(PackageId::Prot, None).unwrap();
+            assert!(!p.starts_with("/dat/ao"), "{}", p.display());
+        }
     }
 
     #[test]
     fn nothing_resolves_into_an_account_home() {
-        let p = join_package(&ao_home_from(None).join("config"), PackageId::Mftr, None);
+        let p = join_package(&resolve(&[], None, None).home().join("config"), PackageId::Mftr, None);
         assert!(!p.to_string_lossy().contains(".config") && !p.to_string_lossy().contains(".local"), "{}", p.display());
+    }
+
+    /// THE OLD RESOLVERS (the variables only; AO_DATA unset an error), kept
+    /// for the differential test of the migration to `fndn_prim::place`.
+    fn legacy(vars: &[(&str, &str)]) -> (PathBuf, Result<PathBuf, String>) {
+        let get = |k: &str| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        let home = PathBuf::from(get("AO_HOME").filter(|h| !h.is_empty()).unwrap_or_else(|| "/appl/ao".to_string()));
+        let data = get("AO_DATA").filter(|d| !d.is_empty()).map(PathBuf::from).ok_or_else(|| "AO_DATA is not set".to_string());
+        (home, data)
+    }
+
+    /// OLD VERSUS NEW over the roots matrix (env × ao.env × under test or
+    /// not): every difference is an expected divergence (fndn-prim fixtures
+    /// expected-divergences.tsv) — AO_DATA unset is no error (ao.env, then
+    /// the default; under a test the scratch directory); a blank variable is
+    /// not given.
+    #[test]
+    fn differential_old_and_new_roots() {
+        let envs: &[&[(&str, &str)]] = &[&[], &[("AO_DATA", "/d")], &[("AO_DATA", " ")], &[("AO_HOME", "/h")], &[("AO_HOME", "/h"), ("AO_DATA", "/d")], &[("AO_HOME", " ")], &[("AO_HOME", "/h"), ("CARGO_MANIFEST_DIR", "/w")], &[("CARGO_MANIFEST_DIR", "/w")]];
+        let files = [None, Some("AO_DATA=/e"), Some("export AO_DATA=\"/q\"\nAO_DATA=/last")];
+        let exes = [Some("/appl/ao/bin/aoex-prot"), Some("/w/op/prot/target/debug/aoex-prot"), None];
+        let mut n = 0;
+        for vars in envs {
+            for f in files {
+                for exe in exes {
+                    let new = resolve(vars, f, exe);
+                    let (old_home, old_data) = legacy(vars);
+                    let blank = |k: &str| vars.iter().any(|(n, v)| *n == k && !v.is_empty() && v.trim().is_empty());
+                    if old_home != new.home() {
+                        assert!(blank("AO_HOME"), "{vars:?} {f:?} {exe:?}: home {} → {}", old_home.display(), new.home().display());
+                    }
+                    match old_data {
+                        Ok(d) if d == new.data() => {}
+                        Ok(d) => assert!(blank("AO_DATA"), "{vars:?} {f:?} {exe:?}: data {} → {}", d.display(), new.data().display()),
+                        Err(_) => {
+                            n += 1;
+                            assert!(matches!(new.data_from(), fndn_prim::place::DataFrom::AoEnv(_) | fndn_prim::place::DataFrom::Default | fndn_prim::place::DataFrom::Scratch), "{vars:?}");
+                            if new.under_test() {
+                                assert_ne!(new.data(), Path::new("/dat/ao"), "{vars:?} {f:?} {exe:?}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(n > 0);
     }
 
     #[test]
