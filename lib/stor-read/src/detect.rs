@@ -27,46 +27,10 @@ pub struct MountinfoEntry {
 
 /// Parse `/proc/self/mountinfo` content into a list of entries.
 pub fn parse_mountinfo(content: &str) -> Vec<MountinfoEntry> {
-    let mut out = Vec::new();
-    for line in content.lines() {
-        // mountinfo format:
-        //   36 35 98:0 /mnt1 /mnt parent shared:1 - ext4 /dev/root rw,errors=remount-ro
-        //
-        // Fields:
-        //   1: mount ID
-        //   2: parent ID
-        //   3: major:minor
-        //   4: root within filesystem
-        //   5: mount point
-        //   6: mount options (per-mount)
-        //   7+: optional fields, terminated by " - "
-        //   N+1: fs type
-        //   N+2: mount source
-        //   N+3: super options
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 7 {
-            continue;
-        }
-        let mount_point = parts[4].to_string();
-        let mount_options = parts[5].to_string();
-        // Find the " - " separator
-        let sep_idx = match parts.iter().position(|p| *p == "-") {
-            Some(i) => i,
-            None => continue,
-        };
-        if sep_idx + 3 > parts.len() {
-            continue;
-        }
-        let fs_type = parts[sep_idx + 1].to_string();
-        let super_options = parts[sep_idx + 3].to_string();
-        out.push(MountinfoEntry {
-            mount_point,
-            fs_type,
-            mount_options,
-            super_options,
-        });
-    }
-    out
+    fndn_source_access::reach::parse_mountinfo(content)
+        .into_iter()
+        .map(|m| MountinfoEntry { mount_point: m.point, fs_type: m.fstype, mount_options: m.mount_options, super_options: m.super_options })
+        .collect()
 }
 
 /// Find the entry with the longest mount-point prefix matching `path`.
@@ -158,9 +122,9 @@ pub fn parse_mountinfo_for_flavor(mountinfo: &str, target: &Path) -> PosixFsFlav
 /// [`PosixFsFlavor::Generic`] on any error or unrecognised
 /// filesystem type.
 pub fn detect_fs_flavor(path: &Path) -> PosixFsFlavor {
-    match std::fs::read_to_string("/proc/self/mountinfo") {
-        Ok(content) => parse_mountinfo_for_flavor(&content, path),
-        Err(_) => PosixFsFlavor::Generic,
+    match fndn_source_access::reach::mountinfo_text() {
+        Some(content) => parse_mountinfo_for_flavor(&content, path),
+        None => PosixFsFlavor::Generic,
     }
 }
 
@@ -315,5 +279,64 @@ mod tests {
         // /proc/self/mountinfo. In the sandbox we can't predict
         // what's there, but we can verify it doesn't panic.
         let _ = detect_fs_flavor(&PathBuf::from("/tmp"));
+    }
+}
+
+/// `parse_mountinfo` before `fndn_source_access::reach` against the
+/// primitive over the shared mount corpus.
+#[cfg(test)]
+mod mounts_differential {
+    use super::*;
+
+    fn legacy_parse_mountinfo(content: &str) -> Vec<MountinfoEntry> {
+        let mut out = Vec::new();
+        for line in content.lines() {
+            // mountinfo format:
+            //   36 35 98:0 /mnt1 /mnt parent shared:1 - ext4 /dev/root rw,errors=remount-ro
+            //
+            // Fields:
+            //   1: mount ID
+            //   2: parent ID
+            //   3: major:minor
+            //   4: root within filesystem
+            //   5: mount point
+            //   6: mount options (per-mount)
+            //   7+: optional fields, terminated by " - "
+            //   N+1: fs type
+            //   N+2: mount source
+            //   N+3: super options
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() < 7 {
+                continue;
+            }
+            let mount_point = parts[4].to_string();
+            let mount_options = parts[5].to_string();
+            // Find the " - " separator
+            let sep_idx = match parts.iter().position(|p| *p == "-") {
+                Some(i) => i,
+                None => continue,
+            };
+            if sep_idx + 3 > parts.len() {
+                continue;
+            }
+            let fs_type = parts[sep_idx + 1].to_string();
+            let super_options = parts[sep_idx + 3].to_string();
+            out.push(MountinfoEntry {
+                mount_point,
+                fs_type,
+                mount_options,
+                super_options,
+            });
+        }
+        out
+    }
+
+    #[test]
+    fn same_as_before() {
+        let lines: Vec<String> = fndn_prim::fixtures::MOUNTINFO.lines().map(str::to_string).collect();
+        fndn_prim::fixtures::assert_divergences("mounts", "op/base lib/stor-read detect.rs parse_mountinfo", &lines, |l| legacy_parse_mountinfo(l), |l| parse_mountinfo(l), &[
+            ("28 22 0:47 / /mnt/my\\040share rw,relatime shared:42 - cifs //win/my\\040share rw,vers=3.1.1,sec=krb5,cache=strict", "no escape is undone"),
+            ("35 22 0:53 / /mnt/tab\\011dir rw,relatime - tmpfs tmp\\134fs rw,size=1024k", "no escape is undone"),
+        ]);
     }
 }
