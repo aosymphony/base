@@ -11,10 +11,8 @@
 //!
 //! ## Auth
 //!
-//! AWS Sig v4 (`AWS4-HMAC-SHA256`), hand-rolled to keep the dependency
-//! footprint small (no `aws-sdk-s3` / `aws-sigv4` transitive stack) —
-//! the same primitives as `objstor-uploader-s3` / `objstor-walker-s3`,
-//! covering the four [`Storage`] verbs (PUT / GET / HEAD / DELETE) plus
+//! AWS SigV4 from `fndn_prim::sigv4`, the fleet's one signer (no
+//! `aws-sdk-s3` / `aws-sigv4` transitive stack), covering the four [`Storage`] verbs (PUT / GET / HEAD / DELETE) plus
 //! `ListObjectsV2` for [`Storage::list_prefix`].
 //!
 //! ## Semantics vs POSIX
@@ -36,7 +34,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Utc};
-use hmac::{Hmac, Mac};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -44,8 +41,6 @@ use sha2::{Digest, Sha256};
 use stor_ioc::PosixFsFlavor;
 
 use crate::backend::{Storage, StorageError, StorageStats, WormLock};
-
-type HmacSha256 = Hmac<Sha256>;
 
 /// Config for an S3-compatible [`S3Storage`] backend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -816,21 +811,7 @@ fn build_url(endpoint: &str, path: &str, query: &str) -> String {
 }
 
 fn canonical_query_string(query: &[(String, String)]) -> String {
-    let mut sorted: Vec<(String, String)> = query
-        .iter()
-        .map(|(k, v)| (uri_encode(k, true), uri_encode(v, true)))
-        .collect();
-    sorted.sort();
-    let mut out = String::new();
-    for (i, (k, v)) in sorted.iter().enumerate() {
-        if i > 0 {
-            out.push('&');
-        }
-        out.push_str(k);
-        out.push('=');
-        out.push_str(v);
-    }
-    out
+    fndn_prim::sigv4::canonical_query(query)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -846,71 +827,14 @@ fn sign_v4(
     service: &str,
     now: DateTime<Utc>,
 ) -> String {
-    let date = now.format("%Y%m%d").to_string();
-    let datetime = now.format("%Y%m%dT%H%M%SZ").to_string();
-
-    let mut sorted: Vec<(String, String)> = headers
-        .iter()
-        .map(|(k, v)| (k.to_lowercase(), v.trim().to_string()))
-        .collect();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut canonical_headers = String::new();
-    let mut signed_headers = String::new();
-    for (i, (k, v)) in sorted.iter().enumerate() {
-        canonical_headers.push_str(k);
-        canonical_headers.push(':');
-        canonical_headers.push_str(v);
-        canonical_headers.push('\n');
-        if i > 0 {
-            signed_headers.push(';');
-        }
-        signed_headers.push_str(k);
-    }
-
-    let canonical_request = format!(
-        "{method}\n{path}\n{canonical_query}\n{canonical_headers}\n{signed_headers}\n{payload_hash}"
-    );
-    let canonical_hash = hex::encode(Sha256::digest(canonical_request.as_bytes()));
-
-    let scope = format!("{date}/{region}/{service}/aws4_request");
-    let string_to_sign = format!("AWS4-HMAC-SHA256\n{datetime}\n{scope}\n{canonical_hash}");
-
-    let signing_key = derive_signing_key(secret_key, &date, region, service);
-    let signature = hex::encode(hmac_sha256(&signing_key, string_to_sign.as_bytes()));
-
-    format!(
-        "AWS4-HMAC-SHA256 Credential={access_key}/{scope},SignedHeaders={signed_headers},Signature={signature}"
-    )
+    // fndn_prim::sigv4: the fleet's one SigV4 signer
+    let creds = fndn_prim::sigv4::Credentials::new(access_key, secret_key);
+    let time = fndn_prim::sigv4::AmzDate::from_unix(now.timestamp());
+    fndn_prim::sigv4::authorization_for(method, path, canonical_query, headers, payload_hash, &creds, region, service, &time)
 }
 
-fn derive_signing_key(secret: &str, date: &str, region: &str, service: &str) -> Vec<u8> {
-    let k_date = hmac_sha256(format!("AWS4{secret}").as_bytes(), date.as_bytes());
-    let k_region = hmac_sha256(&k_date, region.as_bytes());
-    let k_service = hmac_sha256(&k_region, service.as_bytes());
-    hmac_sha256(&k_service, b"aws4_request")
-}
-
-fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
-    mac.update(data);
-    mac.finalize().into_bytes().to_vec()
-}
-
-/// AWS Sig v4 URI encoding. Same rules as the objstor S3 crates.
 fn uri_encode(s: &str, encode_slash: bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        let unreserved =
-            b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' || b == b'~';
-        if unreserved {
-            out.push(b as char);
-        } else if b == b'/' && !encode_slash {
-            out.push('/');
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
+    fndn_prim::sigv4::uri_encode(s, encode_slash)
 }
 
 #[cfg(test)]
