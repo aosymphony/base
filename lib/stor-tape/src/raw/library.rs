@@ -18,7 +18,7 @@
 //!   emu:
 //!     driver: emulated
 //!     dir: /scratch/tapes     # one directory per cartridge (dir/<volume>)
-//!     capacity: 64M           # bytes per emulated cartridge, optional
+//!     capacity: 64MiB         # bytes per emulated cartridge, optional
 //!     pools:
 //!       p1: {volumes: [E00001, E00002]}
 //! ```
@@ -56,7 +56,7 @@ pub struct LibraryDef {
     /// emulated: the directory holding one directory per cartridge.
     #[serde(default)]
     pub dir: Option<PathBuf>,
-    /// emulated: bytes per cartridge (`64M`, `1G`, a number).
+    /// emulated: bytes per cartridge, a size with its unit (`64MiB`, `1GiB`).
     #[serde(default)]
     pub capacity: Option<String>,
     /// st: the non-rewinding devices; the first is used.
@@ -89,25 +89,11 @@ pub struct LibraryDefs {
     pub source: PathBuf,
 }
 
-/// `64M` / `1G` / `512K` / a number of bytes (powers of 1024).
-pub fn parse_size(s: &str) -> Option<u64> {
-    let t = s.trim();
-    let (num, mul) = match t.char_indices().find(|(_, c)| c.is_ascii_alphabetic()) {
-        Some((i, _)) => {
-            let unit = t[i..].trim_end_matches(['i', 'B', 'b']).to_ascii_uppercase();
-            let m: u64 = match unit.as_str() {
-                "K" => 1 << 10,
-                "M" => 1 << 20,
-                "G" => 1 << 30,
-                "T" => 1 << 40,
-                "" => 1,
-                _ => return None,
-            };
-            (&t[..i], m)
-        }
-        None => (t, 1),
-    };
-    num.trim().parse::<u64>().ok().map(|n| n * mul)
+/// A cartridge capacity: `fndn_prim::value::Bytes` — a size with its unit
+/// (`64MiB`, `12TB`; KB = 10^3, KiB = 2^10, any case); a bare letter (`64M`)
+/// and a bare number other than 0 are refused, naming both spellings.
+pub fn capacity_bytes(s: &str) -> Result<u64, String> {
+    fndn_prim::value::Bytes::parse(s).map(|b| b.get()).map_err(|e| e.to_string())
 }
 
 impl LibraryDefs {
@@ -144,7 +130,7 @@ impl LibraryDefs {
                 _ => {}
             }
             if let Some(c) = &lib.capacity {
-                parse_size(c).ok_or_else(|| err(format!("library {name}: capacity {c:?} is no size")))?;
+                capacity_bytes(c).map_err(|e| err(format!("library {name}: capacity {e}")))?;
             }
             for (p, pool) in &lib.pools {
                 if pool.volumes.is_empty() {
@@ -185,7 +171,7 @@ impl LibraryDef {
         match self.driver {
             TapeDriver::Emulated => {
                 let dir = self.dir.as_ref().expect("checked at load").join(volume);
-                let cap = self.capacity.as_deref().and_then(parse_size);
+                let cap = self.capacity.as_deref().and_then(|c| capacity_bytes(c).ok());
                 Ok(Box::new(FileTapeDrive::open(&dir, self.block_size, cap)?))
             }
             TapeDriver::St => {
@@ -210,7 +196,7 @@ mod tests {
         let f = d.path().join("libraries.yaml");
         std::fs::write(
             &f,
-            "libraries:\n  emu:\n    driver: emulated\n    dir: /tmp/x\n    capacity: 1M\n    pools:\n      p1: {volumes: [E1, E2]}\n  lib0:\n    driver: st\n    drives: [/dev/nst0]\n    changer: /dev/sg5\n    pools:\n      a: {volumes: [A1]}\n",
+            "libraries:\n  emu:\n    driver: emulated\n    dir: /tmp/x\n    capacity: 1MiB\n    pools:\n      p1: {volumes: [E1, E2]}\n  lib0:\n    driver: st\n    drives: [/dev/nst0]\n    changer: /dev/sg5\n    pools:\n      a: {volumes: [A1]}\n",
         )
         .unwrap();
         let defs = LibraryDefs::load_from(&f).unwrap();
@@ -237,10 +223,13 @@ mod tests {
     }
 
     #[test]
-    fn sizes_read_in_powers_of_1024() {
-        assert_eq!(parse_size("64M"), Some(64 << 20));
-        assert_eq!(parse_size("1GiB"), Some(1 << 30));
-        assert_eq!(parse_size("4096"), Some(4096));
-        assert_eq!(parse_size("2X"), None);
+    fn capacities_carry_their_unit() {
+        assert_eq!(capacity_bytes("64MiB"), Ok(64 << 20));
+        assert_eq!(capacity_bytes("1gib"), Ok(1 << 30));
+        assert_eq!(capacity_bytes("12TB"), Ok(12_000_000_000_000));
+        assert_eq!(capacity_bytes("4096B"), Ok(4096));
+        assert!(capacity_bytes("2X").is_err() && capacity_bytes("4096").is_err());
+        let e = capacity_bytes("64M").unwrap_err();
+        assert!(e.contains("64MB") && e.contains("64MiB"), "{e}");
     }
 }
