@@ -439,7 +439,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.25#db04bf9a488bfb479f9e90798603f4bc876261a7"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.26#0ac05194b6b25028adc8bd354f078ce77b7deb6a"
 dependencies = [
  "chrono",
  "serde",
@@ -1108,7 +1108,7 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.25#9fd01261cad95c888e49b06a8520687ceca0b549"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.26#602534cb1b7afd52bec02ee89f4d0cb585b059ee"
 dependencies = [
  "chrono",
  "crlt-lib",
