@@ -529,8 +529,10 @@ pub struct AgentFlags {
     #[arg(long, global = true, value_enum)]
     pub errors: Option<ErrorFormatArg>,
 
-    /// Emit colors, spinners, progress bars.
-    #[arg(long, global = true, value_enum)]
+    /// true = colours, spinners and progress bars; false = none; empty =
+    /// the detected mode's (`on`/`off` are the old values: rewritten with a
+    /// warning by the router for one release).
+    #[arg(long, global = true, value_enum, value_name = "ORNAMENTS")]
     pub ornaments: Option<OrnamentPolicyArg>,
 }
 
@@ -540,8 +542,15 @@ pub enum OutputFormatArg { Text, Json, Yaml }
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum ErrorFormatArg { Text, Json }
 
+/// The fleet switch form (`true | false`); `on | off` stay readable as
+/// hidden aliases while the router's one-release rewrite warns about them.
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
-pub enum OrnamentPolicyArg { On, Off }
+pub enum OrnamentPolicyArg {
+    #[value(name = "true", alias = "on")]
+    On,
+    #[value(name = "false", alias = "off")]
+    Off,
+}
 
 impl AgentFlags {
     /// Resolve these flags against a detected baseline.
