@@ -442,7 +442,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.33#4774ca195f7a74b86519d3b03c27a127db598163"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.35#20506e2a1b278bd76fe967ecb6f5a523be6f1389"
 dependencies = [
  "chrono",
  "serde",
@@ -527,7 +527,7 @@ checksum = "ef25905e51abafe4dcea6c15fec58c57b601cdbd0ee53d22ea1d3016c587d39b"
 [[package]]
 name = "fndn-prim"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.33#b6214802ed4a8ba06bc26a5afbe30635d51454eb"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.35#b6214802ed4a8ba06bc26a5afbe30635d51454eb"
 dependencies = [
  "hmac",
  "libc",
@@ -537,7 +537,7 @@ dependencies = [
 [[package]]
 name = "fndn-source-access"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.33#b6214802ed4a8ba06bc26a5afbe30635d51454eb"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.35#b6214802ed4a8ba06bc26a5afbe30635d51454eb"
 dependencies = [
  "rustix",
  "serde",
@@ -1131,7 +1131,7 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.33#599ce8d0fa3d546e7e5269525a768575f34a7ab8"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.35#841f9b64e29bb8809279692fbfd95a46e971e1e7"
 dependencies = [
  "chrono",
  "crlt-lib",
