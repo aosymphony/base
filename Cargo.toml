@@ -35,7 +35,7 @@ readme       = "README.md"
 
 [workspace.dependencies]
 # THE FLEET PRIMITIVES (op/fndn, open leaf): base-stor-read signs S3 with fndn_prim::sigv4
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.35" }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.36" }
 rmp-serde = "1"
 aes-gcm = "0.10"
 async-trait = "0.1"
