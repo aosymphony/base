@@ -38,6 +38,8 @@ pub mod catalog;
 pub mod changer;
 pub mod raw;
 pub mod storage;
+#[cfg(test)]
+mod prim_roots_diff;
 
 pub use catalog::{DeletedMarker, TapeCatalog, TapePlacement, TapeVolume};
 pub use changer::{ensure_loaded, ChangerStatus, DriveState, MockChanger, MtxChanger, NoChanger, SlotState, TapeChanger};
