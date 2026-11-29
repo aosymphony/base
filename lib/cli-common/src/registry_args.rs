@@ -32,7 +32,7 @@ pub struct RegistryArgs {
     /// supply multiple named registries.
     #[arg(
         long = "registry-config",
-        value_name = "PATH",
+        value_name = "REGISTRY_CONFIG",
         env = "AO_REGISTRY_CONFIG",
         // One path per flag occurrence; the flag can be repeated to
         // load multiple named registries. Without `num_args = 1` clap
