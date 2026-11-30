@@ -196,15 +196,14 @@ pub enum SecretRef {
 /// Never an account's `~/.config` (user-ruled 2026-10-19: AO configs
 /// live under the installation's config area).
 pub fn default_config_path() -> PathBuf {
-    default_config_path_from(std::env::var("AO_CONFIG_HOME").ok(), std::env::var("AO_HOME").ok())
+    default_config_path_from(std::env::var("AO_CONFIG_HOME").ok(), &fndn_prim::place::ao_home(&|k| std::env::var(k).ok()))
 }
 
-fn default_config_path_from(config_home: Option<String>, ao_home: Option<String>) -> PathBuf {
+fn default_config_path_from(config_home: Option<String>, ao_home: &Path) -> PathBuf {
     if let Some(custom) = config_home.filter(|c| !c.is_empty()) {
         return PathBuf::from(custom).join("profiles.yaml");
     }
-    let home = ao_home.filter(|h| !h.is_empty()).unwrap_or_else(|| "/appl/ao".to_string());
-    PathBuf::from(home).join("config").join("profiles.yaml")
+    ao_home.join("config").join("profiles.yaml")
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -414,10 +413,10 @@ mod tests {
 
     #[test]
     fn profiles_live_under_ao_home_config_never_an_account_home() {
-        assert_eq!(default_config_path_from(None, None), PathBuf::from("/appl/ao/config/profiles.yaml"));
-        assert_eq!(default_config_path_from(None, Some("/opt/ao".into())), PathBuf::from("/opt/ao/config/profiles.yaml"));
-        assert_eq!(default_config_path_from(Some("/etc/ao".into()), Some("/opt/ao".into())), PathBuf::from("/etc/ao/profiles.yaml"));
-        assert_eq!(default_config_path_from(Some(String::new()), None), PathBuf::from("/appl/ao/config/profiles.yaml"));
+        assert_eq!(default_config_path_from(None, Path::new("/appl/ao")), PathBuf::from("/appl/ao/config/profiles.yaml"));
+        assert_eq!(default_config_path_from(None, Path::new("/opt/ao")), PathBuf::from("/opt/ao/config/profiles.yaml"));
+        assert_eq!(default_config_path_from(Some("/etc/ao".into()), Path::new("/opt/ao")), PathBuf::from("/etc/ao/profiles.yaml"));
+        assert_eq!(default_config_path_from(Some(String::new()), Path::new("/appl/ao")), PathBuf::from("/appl/ao/config/profiles.yaml"));
     }
 
     fn sample_yaml() -> &'static str {
@@ -672,3 +671,6 @@ profiles:
         std::env::remove_var("AO_CONFIG_HOME");
     }
 }
+
+#[cfg(test)]
+mod prim_roots_diff;

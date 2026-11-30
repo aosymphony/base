@@ -103,7 +103,7 @@ impl LibraryDefs {
         if let Some(p) = std::env::var_os("AO_TAPE_LIBRARIES").filter(|p| !p.is_empty()) {
             return PathBuf::from(p);
         }
-        let home = std::env::var_os("AO_HOME").filter(|p| !p.is_empty()).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/appl/ao"));
+        let home = fndn_prim::place::ao_home(&|k| std::env::var(k).ok());
         home.join("config").join("tape").join("libraries.yaml")
     }
 

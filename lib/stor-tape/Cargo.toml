@@ -24,4 +24,5 @@ thiserror = "2"
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.36" }
 
 [dev-dependencies]
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.33", features = ["fixtures"] }
 tempfile = "3"
