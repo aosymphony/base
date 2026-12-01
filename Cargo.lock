@@ -381,7 +381,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -443,7 +443,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.39#71197bd5a18726c3f736fb7e1794f78f7c6a60a0"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.40#8e2957d7a205eb3179c960b3b54e3c91f80ec3b9"
 dependencies = [
  "chrono",
  "serde",
@@ -510,7 +510,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -528,7 +528,7 @@ checksum = "ef25905e51abafe4dcea6c15fec58c57b601cdbd0ee53d22ea1d3016c587d39b"
 [[package]]
 name = "fndn-prim"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.39#3dfd2ac3664d18ad9261173eaf5ac96dd6d4337c"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.40#3dfd2ac3664d18ad9261173eaf5ac96dd6d4337c"
 dependencies = [
  "hmac",
  "libc",
@@ -538,7 +538,7 @@ dependencies = [
 [[package]]
 name = "fndn-source-access"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.39#3dfd2ac3664d18ad9261173eaf5ac96dd6d4337c"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.40#3dfd2ac3664d18ad9261173eaf5ac96dd6d4337c"
 dependencies = [
  "rustix",
  "serde",
@@ -1132,7 +1132,7 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.39#41192c8f45ef3a28333568b72a27cd3e418bc19f"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.40#31657a84763a51aa4980a0a06e5cc1580dfde61d"
 dependencies = [
  "chrono",
  "crlt-lib",
@@ -1361,7 +1361,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1573,7 +1573,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1894,7 +1894,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
