@@ -21,8 +21,8 @@ sha2.workspace = true
 chrono.workspace = true
 thiserror = "2"
 # a size carries its unit (the cartridge capacity)
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.41" }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.42" }
 
 [dev-dependencies]
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.41", features = ["fixtures"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.42", features = ["fixtures"] }
 tempfile = "3"
