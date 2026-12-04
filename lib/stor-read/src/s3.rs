@@ -42,6 +42,9 @@ use stor_ioc::PosixFsFlavor;
 
 use crate::backend::{Storage, StorageError, StorageStats, WormLock};
 
+/// files as objects: metadata, multipart from a file with resume, listings
+pub mod object;
+
 /// Config for an S3-compatible [`S3Storage`] backend.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct S3Config {
@@ -160,7 +163,8 @@ impl S3Storage {
         if key.is_empty() {
             return Err(StorageError::InvalidKey("empty key".into()));
         }
-        if key.contains("..") {
+        // a `..` SEGMENT climbs; `notes..txt` is a file name like any other
+        if key.split('/').any(|c| c == "..") {
             return Err(StorageError::InvalidKey(format!("contains ..: {key}")));
         }
         if key.starts_with('/') {
@@ -783,11 +787,14 @@ fn extract_tag(body: &str, tag: &str) -> Option<String> {
 }
 
 fn xml_unescape(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    // `&amp;` LAST: a key holding the text `&lt;` is listed as `&amp;lt;`
+    s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
+        .replace("&#34;", "\"")
         .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
 }
 
 // ─── URL + AWS Sig v4 (mirrors objstor-uploader-s3) ──────────────
