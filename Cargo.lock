@@ -190,6 +190,7 @@ name = "base-stor-read"
 version = "1.0.0"
 dependencies = [
  "base-stor",
+ "base64 0.22.1",
  "chrono",
  "fndn-prim",
  "fndn-source-access",

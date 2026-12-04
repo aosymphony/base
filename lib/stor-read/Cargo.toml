@@ -23,6 +23,7 @@ thiserror = "2"
 chrono = { workspace = true, features = ["serde"] }
 sha2.workspace = true
 hex.workspace = true
+base64.workspace = true
 url.workspace = true
 reqwest = { workspace = true, default-features = false, features = ["blocking", "rustls-tls"] }
 

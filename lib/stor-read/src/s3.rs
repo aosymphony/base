@@ -537,13 +537,23 @@ impl Storage for S3Storage {
     ) -> Result<StorageStats, StorageError> {
         // Apply the object lock at write time via the standard S3 Object Lock
         // headers (the bucket must have Object Lock enabled).
-        let extra = [
+        let mut extra = vec![
             ("x-amz-object-lock-mode", lock.mode.as_s3().to_string()),
             (
                 "x-amz-object-lock-retain-until-date",
                 lock.retain_until.clone(),
             ),
         ];
+        // S3 takes an object lock only with a checksum of the body (the
+        // signed payload hash does not count); an upload in parts has none
+        // for the whole
+        if data.len() as u64 <= self.single_put_max {
+            use base64::Engine as _;
+            extra.push((
+                "x-amz-checksum-sha256",
+                base64::engine::general_purpose::STANDARD.encode(Sha256::digest(data)),
+            ));
+        }
         self.put_inner(key, data, &extra)
     }
 
@@ -995,6 +1005,8 @@ mod tests {
                 "x-amz-object-lock-retain-until-date",
                 "2026-07-10T00:00:00Z",
             )
+            // the SHA-256 of `hello`, as S3 demands it with a lock
+            .match_header("x-amz-checksum-sha256", "LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=")
             .with_status(200)
             .create();
         let s = store(&server.url(), "b");
