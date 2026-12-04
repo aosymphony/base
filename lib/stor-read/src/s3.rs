@@ -99,6 +99,14 @@ pub struct S3Storage {
 /// publish uploads it in parts.
 pub const SINGLE_PUT_MAX: u64 = 5 * 1024 * 1024 * 1024;
 
+static BEFORE_SENDING: std::sync::OnceLock<fn(u64)> = std::sync::OnceLock::new();
+
+/// Call `wait` with the size of every body before it is sent: a process that
+/// keeps a transfer pace waits there.
+pub fn before_sending(wait: fn(u64)) {
+    let _ = BEFORE_SENDING.set(wait);
+}
+
 impl S3Storage {
     /// Build a backend with a fresh blocking HTTP client. Validates
     /// that the endpoint parses and uses http/https.
@@ -259,6 +267,9 @@ impl S3Storage {
         body: Vec<u8>,
         extra: &[(&str, String)],
     ) -> Result<reqwest::blocking::Response, StorageError> {
+        if let Some(wait) = BEFORE_SENDING.get().filter(|_| !body.is_empty()) {
+            wait(body.len() as u64);
+        }
         let tries = self.profile.retry_tries.max(1);
         let mut attempt = 0u32;
         loop {
