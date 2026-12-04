@@ -12,9 +12,9 @@ name = "base_stor_read"
 path = "src/lib.rs"
 
 [dependencies]
-fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.43" }
+fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.44" }
 # the fleet primitives (fndn_prim)
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.43", features = ["sigv4"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.44", features = ["sigv4"] }
 base-stor = { path = "../stor" }
 stor-ioc = { path = "../stor-ioc" }
 serde = { version = "1", features = ["derive"] }
@@ -27,5 +27,5 @@ url.workspace = true
 reqwest = { workspace = true, default-features = false, features = ["blocking", "rustls-tls"] }
 
 [dev-dependencies]
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.43", features = ["fixtures"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.44", features = ["fixtures"] }
 mockito.workspace = true
