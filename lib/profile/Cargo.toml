@@ -17,8 +17,8 @@ serde_yaml.workspace = true
 thiserror   = "2"
 tracing.workspace = true
 # AO_HOME as the fleet resolves it (fndn_prim::place)
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.51" }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.52" }
 
 [dev-dependencies]
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.51", features = ["fixtures"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.52", features = ["fixtures"] }
 tempfile = "3"
