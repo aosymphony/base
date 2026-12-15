@@ -21,7 +21,7 @@ pub mod commit;
 pub mod detect;
 pub mod s3;
 
-pub use backend::{PosixStorage, PrefixedStorage, Storage, StorageError, StorageStats, WormLock, WormMode};
+pub use backend::{ObjectLock, ObjectVersion, PosixStorage, PrefixedStorage, Storage, StorageError, StorageStats, WormLock, WormMode};
 pub use s3::object::{ObjectHead, PutOutcome};
 pub use s3::{ObjectInfo, S3Config, S3Storage};
 pub use stor_ioc::PosixFsFlavor;

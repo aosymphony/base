@@ -40,7 +40,7 @@ use sha2::{Digest, Sha256};
 
 use stor_ioc::PosixFsFlavor;
 
-use crate::backend::{Storage, StorageError, StorageStats, WormLock};
+use crate::backend::{ObjectLock, ObjectVersion, Storage, StorageError, StorageStats, WormLock, WormMode};
 
 /// files as objects: metadata, multipart from a file with resume, listings
 pub mod object;
@@ -572,6 +572,116 @@ impl Storage for S3Storage {
         self.put_inner(key, data, &extra)
     }
 
+    fn has_object_lock(&self) -> Result<bool, StorageError> {
+        // GetObjectLockConfiguration. A bucket without one (404)
+        // and a store that does not know the call (405, 501) lock nothing;
+        // any other answer says nothing and is an error
+        let resp = self.send_empty("GET", &self.bucket_path(), "object-lock=")?;
+        let status = resp.status().as_u16();
+        match status {
+            200..=299 => {
+                let body = resp.text().map_err(|e| StorageError::Backend(format!("read the object lock configuration: {e}")))?;
+                Ok(extract_tag(&body, "ObjectLockEnabled").is_some_and(|v| v.trim().eq_ignore_ascii_case("enabled")))
+            }
+            404 => {
+                let body = resp.text().unwrap_or_default();
+                if body.contains("NoSuchBucket") {
+                    return Err(StorageError::Backend(format!("HTTP 404: no bucket {}", self.config.bucket)));
+                }
+                Ok(false)
+            }
+            405 | 501 => Ok(false),
+            _ => Err(http_error(status, resp)),
+        }
+    }
+
+    fn object_lock(&self, key: &str) -> Result<ObjectLock, StorageError> {
+        Self::check_key(key)?;
+        let path = self.object_path(key);
+        // GetObjectRetention and GetObjectLegalHold, never the HEAD headers:
+        // a store leaves those out for a caller without the right to see
+        // them, which would read as "not locked"
+        let one = |query: &str| -> Result<Option<String>, StorageError> {
+            let resp = self.send_empty("GET", &path, query)?;
+            let status = resp.status().as_u16();
+            match status {
+                200..=299 => resp.text().map(Some).map_err(|e| StorageError::Backend(format!("read ?{query} of {key}: {e}"))),
+                400 | 404 => {
+                    let body = resp.text().unwrap_or_default();
+                    // an object without a retention; a bucket without the lock
+                    if body.contains("NoSuchObjectLockConfiguration") || body.contains("ObjectLockConfigurationNotFound") || (status == 400 && body.contains("InvalidRequest")) {
+                        return Ok(None);
+                    }
+                    let said: String = body.chars().take(512).collect();
+                    Err(StorageError::Backend(format!("HTTP {status} for ?{query} of {key}: {said}")))
+                }
+                405 | 501 => Ok(None),
+                _ => Err(http_error(status, resp)),
+            }
+        };
+        let mut lock = ObjectLock::default();
+        if let Some(body) = one("retention=")? {
+            let mode = extract_tag(&body, "Mode").unwrap_or_default();
+            lock.mode = match mode.trim() {
+                "COMPLIANCE" => Some(WormMode::Compliance),
+                "GOVERNANCE" => Some(WormMode::Governance),
+                _ => None,
+            };
+            if let Some(t) = extract_tag(&body, "RetainUntilDate") {
+                let t = fndn_prim::time::parse_rfc3339_or_utc(t.trim()).map_err(|_| StorageError::Backend(format!("{key}: RetainUntilDate {t:?} is no time")))?;
+                lock.retain_until = Some(t);
+            }
+        }
+        if let Some(body) = one("legal-hold=")? {
+            lock.legal_hold = extract_tag(&body, "Status").is_some_and(|v| v.trim() == "ON");
+        }
+        Ok(lock)
+    }
+
+    fn list_versions(&self, prefix: &str) -> Result<Vec<ObjectVersion>, StorageError> {
+        let path = self.bucket_path();
+        let mut out = Vec::new();
+        let (mut key_marker, mut version_marker) = (String::new(), String::new());
+        for _ in 0..100_000 {
+            let mut params: Vec<(String, String)> =
+                vec![("versions".into(), String::new()), ("max-keys".into(), self.profile.max_keys.to_string()), ("prefix".into(), prefix.to_string())];
+            if !key_marker.is_empty() {
+                params.push(("key-marker".into(), key_marker.clone()));
+            }
+            if !version_marker.is_empty() {
+                params.push(("version-id-marker".into(), version_marker.clone()));
+            }
+            let resp = self.send_empty("GET", &path, &canonical_query_string(&params))?;
+            let status = resp.status().as_u16();
+            if !(200..300).contains(&status) {
+                return Err(http_error(status, resp));
+            }
+            let body = resp.text().map_err(|e| StorageError::Backend(format!("read the versions: {e}")))?;
+            out.extend(extract_versions(&body));
+            if !is_truncated(&body) {
+                return Ok(out);
+            }
+            let next = extract_tag(&body, "NextKeyMarker").map(|v| xml_unescape(&v)).unwrap_or_default();
+            let next_version = extract_tag(&body, "NextVersionIdMarker").unwrap_or_default();
+            if next.is_empty() || (next == key_marker && next_version == version_marker) {
+                return Err(StorageError::Backend(format!("the version list of {prefix} does not end")));
+            }
+            (key_marker, version_marker) = (next, next_version);
+        }
+        Err(StorageError::Backend(format!("the version list of {prefix} does not end")))
+    }
+
+    fn delete_version(&self, key: &str, version: &str) -> Result<(), StorageError> {
+        Self::check_key(key)?;
+        let query = canonical_query_string(&[("versionId".into(), version.to_string())]);
+        let resp = self.send_empty("DELETE", &self.object_path(key), &query)?;
+        let status = resp.status().as_u16();
+        if (200..300).contains(&status) || status == 404 {
+            return Ok(());
+        }
+        Err(http_error(status, resp))
+    }
+
     fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
         Self::check_key(key)?;
         let path = self.object_path(key);
@@ -748,6 +858,29 @@ fn extract_objects(body: &str) -> Vec<ObjectInfo> {
             out.push(ObjectInfo { key: xml_unescape(&key), size, mtime });
         }
         rest = &after[end + "</Contents>".len()..];
+    }
+    out
+}
+
+/// Every `<Version>` and `<DeleteMarker>` block of a ListObjectVersions body.
+fn extract_versions(body: &str) -> Vec<ObjectVersion> {
+    let mut out = Vec::new();
+    for (open, close, delete_marker) in [("<Version>", "</Version>", false), ("<DeleteMarker>", "</DeleteMarker>", true)] {
+        let mut rest = body;
+        while let Some(start) = rest.find(open) {
+            let after = &rest[start + open.len()..];
+            let Some(end) = after.find(close) else { break };
+            let block = &after[..end];
+            if let Some(key) = extract_tag(block, "Key") {
+                out.push(ObjectVersion {
+                    key: xml_unescape(&key),
+                    version: extract_tag(block, "VersionId").unwrap_or_default(),
+                    latest: extract_tag(block, "IsLatest").is_some_and(|v| v.trim() == "true"),
+                    delete_marker,
+                });
+            }
+            rest = &after[end + close.len()..];
+        }
     }
     out
 }
@@ -1009,6 +1142,70 @@ mod tests {
         let s2 = store(&server2.url(), "b").with_profile(p);
         assert!(s2.put_object("k", b"x").is_err());
         denied.assert();
+    }
+
+    #[test]
+    fn the_lock_of_an_object_is_what_the_store_answers() {
+        let mut server = Server::new();
+        let s = store(&server.url(), "b");
+        let mut mocks = Vec::new();
+        let mut on = |path: &str, query: &str, status: usize, body: &str| {
+            mocks.push(server.mock("GET", path).match_query(Matcher::Exact(query.into())).with_status(status).with_body(body).create());
+        };
+        on("/b/p/1", "retention=", 200, "<Retention><Mode>COMPLIANCE</Mode><RetainUntilDate>2026-12-31T00:00:00.000Z</RetainUntilDate></Retention>");
+        on("/b/p/1", "legal-hold=", 404, "<Error><Code>NoSuchObjectLockConfiguration</Code></Error>");
+        on("/b/p/2", "retention=", 404, "<Error><Code>NoSuchObjectLockConfiguration</Code></Error>");
+        on("/b/p/2", "legal-hold=", 200, "<LegalHold><Status>ON</Status></LegalHold>");
+        on("/b/p/3", "retention=", 403, "<Error><Code>AccessDenied</Code></Error>");
+        on("/b/p/4", "retention=", 404, "<Error><Code>NoSuchKey</Code></Error>");
+        on("/b/p/5", "retention=", 200, "<Retention><Mode>GOVERNANCE</Mode><RetainUntilDate>soon</RetainUntilDate></Retention>");
+        let until = fndn_prim::time::parse_rfc3339("2026-12-31T00:00:00Z").unwrap();
+        let l = s.object_lock("p/1").unwrap();
+        assert_eq!(l, ObjectLock { mode: Some(WormMode::Compliance), retain_until: Some(until), legal_hold: false });
+        assert!(l.stands(until - 1) && !l.stands(until));
+        let l = s.object_lock("p/2").unwrap();
+        assert!(l.legal_hold && l.mode.is_none() && l.stands(i64::MAX));
+        // refused, gone or unreadable is never "not locked"
+        for k in ["p/3", "p/4", "p/5"] {
+            assert!(s.object_lock(k).is_err(), "{k}");
+        }
+    }
+
+    #[test]
+    fn a_bucket_says_whether_it_locks_objects() {
+        for (status, body, want) in [
+            (200, "<ObjectLockConfiguration><ObjectLockEnabled>Enabled</ObjectLockEnabled></ObjectLockConfiguration>", Some(true)),
+            (200, "<ObjectLockConfiguration></ObjectLockConfiguration>", Some(false)),
+            (404, "<Error><Code>ObjectLockConfigurationNotFoundError</Code></Error>", Some(false)),
+            (404, "<Error><Code>NoSuchBucket</Code></Error>", None),
+            (501, "", Some(false)),
+            (403, "<Error><Code>AccessDenied</Code></Error>", None),
+        ] {
+            let mut server = Server::new();
+            let _m = server.mock("GET", "/b").match_query(Matcher::Exact("object-lock=".into())).with_status(status).with_body(body).create();
+            assert_eq!(store(&server.url(), "b").has_object_lock().ok(), want, "{status} {body}");
+        }
+    }
+
+    #[test]
+    fn versions_are_listed_over_the_pages_and_one_is_deleted_by_its_id() {
+        let mut server = Server::new();
+        let _p2 = server
+            .mock("GET", "/b")
+            .match_query(Matcher::UrlEncoded("key-marker".into(), "c/k".into()))
+            .with_body("<R><IsTruncated>false</IsTruncated><DeleteMarker><Key>c/k</Key><VersionId>v2</VersionId><IsLatest>true</IsLatest></DeleteMarker></R>")
+            .create();
+        let _p1 = server
+            .mock("GET", "/b")
+            .match_query(Matcher::Regex("^max-keys=[0-9]+&prefix=c%2F&versions=$".into()))
+            .with_body("<R><IsTruncated>true</IsTruncated><NextKeyMarker>c/k</NextKeyMarker><NextVersionIdMarker>v1</NextVersionIdMarker><Version><Key>c/k</Key><VersionId>v1</VersionId><IsLatest>false</IsLatest></Version></R>")
+            .create();
+        let _d = server.mock("DELETE", "/b/c/k").match_query(Matcher::Exact("versionId=v1".into())).with_status(403).create();
+        let s = store(&server.url(), "b");
+        let v = s.list_versions("c/").unwrap();
+        assert_eq!(v.len(), 2, "{v:?}");
+        assert!(v[0].version == "v1" && !v[0].latest && v[1].delete_marker && v[1].latest);
+        assert!(s.delete_version("c/k", "v1").unwrap_err().to_string().contains("403"));
     }
 
     #[test]
