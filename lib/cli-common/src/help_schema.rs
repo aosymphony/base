@@ -150,9 +150,13 @@ fn walk_command(
         .map(flag_from_arg)
         .collect();
 
+    // A HIDDEN SUBCOMMAND is no command of this listing (ao-ao
+    // docs/md/steps.md): a build tool (`gen-man`), or a micro command the
+    // caller holds no right to — the caller passes the tree shaped by the
+    // right (ao-clap `command_spec::micro::shaped`), which hides those
     let subcommand_names: Vec<String> = cmd
         .get_subcommands()
-        .filter(|s| s.get_name() != "help")
+        .filter(|s| s.get_name() != "help" && !s.is_hide_set())
         .map(|s| s.get_name().to_string())
         .collect();
 
@@ -170,7 +174,7 @@ fn walk_command(
     );
 
     for sub in cmd.get_subcommands() {
-        if sub.get_name() == "help" {
+        if sub.get_name() == "help" || sub.is_hide_set() {
             continue;
         }
         let mut child_path = path.to_vec();
@@ -501,7 +505,19 @@ mod tests {
     }
 
     #[test]
-    fn deep_nesting_walks_all_levels() {
+    fn a_hidden_subcommand_is_no_command_of_the_listing() {
+        let cmd = Command::new("aoex-x")
+            .subcommand(Command::new("list"))
+            .subcommand(Command::new("gen-man").hide(true))
+            .subcommand(Command::new("restore").subcommand(Command::new("execute").hide(true)).subcommand(Command::new("db")));
+        let s = build_schema(&cmd);
+        assert_eq!(s.commands[""].subcommands, vec!["list".to_string(), "restore".to_string()]);
+        assert_eq!(s.commands["restore"].subcommands, vec!["db".to_string()]);
+        assert!(!s.commands.contains_key("gen-man") && !s.commands.contains_key("restore.execute"));
+    }
+
+    #[test]
+        fn deep_nesting_walks_all_levels() {
         // A three-level nested command tree should produce three entries:
         // "", "a", "a.b", "a.b.c".
         let cli = Command::new("test")
