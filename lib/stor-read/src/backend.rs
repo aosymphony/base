@@ -62,6 +62,36 @@ pub struct WormLock {
     pub retain_until: String,
 }
 
+/// WHAT PROTECTS AN OBJECT FROM DELETION, as the store answers it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ObjectLock {
+    /// The mode of its retention, when it has one.
+    pub mode: Option<WormMode>,
+    /// Until when the retention runs (unix seconds).
+    pub retain_until: Option<i64>,
+    /// A legal hold of the store stands on it.
+    pub legal_hold: bool,
+}
+
+impl ObjectLock {
+    /// It may not be deleted at `now` (unix seconds).
+    pub fn stands(&self, now: i64) -> bool {
+        self.legal_hold || self.retain_until.is_some_and(|t| t > now)
+    }
+}
+
+/// One version of an object, as the store lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectVersion {
+    pub key: String,
+    /// The version's id (empty = the store keeps none).
+    pub version: String,
+    /// The version a plain read gives.
+    pub latest: bool,
+    /// A delete marker: the object is hidden, its data are another version.
+    pub delete_marker: bool,
+}
+
 /// Storage backend trait.
 ///
 /// Backends deal in "objects" identified by string keys. The key is
@@ -86,6 +116,29 @@ pub trait Storage: Send + Sync {
         Err(StorageError::Backend(
             "WORM object-lock not supported by this backend".into(),
         ))
+    }
+
+    /// Can objects of this store be locked against deletion at all (an S3
+    /// bucket with Object Lock)? `Ok(false)` = none can, so none is. An
+    /// answer the store refuses is an error: the caller must not take it for
+    /// "no lock".
+    fn has_object_lock(&self) -> Result<bool, StorageError> {
+        Ok(false)
+    }
+
+    /// What protects the object `key` (its current version) from deletion.
+    fn object_lock(&self, _key: &str) -> Result<ObjectLock, StorageError> {
+        Ok(ObjectLock::default())
+    }
+
+    /// Every version and delete marker under `prefix`.
+    fn list_versions(&self, _prefix: &str) -> Result<Vec<ObjectVersion>, StorageError> {
+        Err(StorageError::Backend("object versions not supported by this backend".into()))
+    }
+
+    /// Delete ONE VERSION of an object for good (no delete marker).
+    fn delete_version(&self, _key: &str, _version: &str) -> Result<(), StorageError> {
+        Err(StorageError::Backend("object versions not supported by this backend".into()))
     }
 
     /// Read an object by key. Returns `None` if the object doesn't
@@ -438,6 +491,24 @@ impl Storage for PrefixedStorage {
     }
     fn put_object_worm(&self, key: &str, data: &[u8], lock: &WormLock) -> Result<StorageStats, StorageError> {
         self.inner.put_object_worm(&self.full(key), data, lock)
+    }
+    fn has_object_lock(&self) -> Result<bool, StorageError> {
+        self.inner.has_object_lock()
+    }
+    fn object_lock(&self, key: &str) -> Result<ObjectLock, StorageError> {
+        self.inner.object_lock(&self.full(key))
+    }
+    fn list_versions(&self, prefix: &str) -> Result<Vec<ObjectVersion>, StorageError> {
+        let mut v = self.inner.list_versions(&self.full(prefix))?;
+        for o in &mut v {
+            if let Some(k) = o.key.strip_prefix(&self.prefix) {
+                o.key = k.to_string();
+            }
+        }
+        Ok(v)
+    }
+    fn delete_version(&self, key: &str, version: &str) -> Result<(), StorageError> {
+        self.inner.delete_version(&self.full(key), version)
     }
     fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
         self.inner.get_object(&self.full(key))
