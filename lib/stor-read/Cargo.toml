@@ -16,6 +16,8 @@ fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1
 # the fleet primitives (fndn_prim)
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.72", features = ["sigv4"] }
 base-stor = { path = "../stor" }
+# the persistence vocabulary the factory turns into backends (factory.rs)
+base-persistence = { path = "../persistence" }
 stor-ioc = { path = "../stor-ioc" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

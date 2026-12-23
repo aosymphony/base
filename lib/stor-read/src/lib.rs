@@ -19,10 +19,14 @@
 pub mod backend;
 pub mod commit;
 pub mod detect;
+pub mod factory;
+pub mod memory;
 pub mod observe;
 pub mod s3;
 
 pub use backend::{ObjectLock, ObjectVersion, PosixStorage, PrefixedStorage, Storage, StorageError, StorageStats, WormLock, WormMode};
+pub use factory::{parse_url, StorageFactory};
+pub use memory::MemStorage;
 pub use observe::{ObservedStorage, OpRecord, StorageMetrics, StorageObserver, StorageOp};
 pub use s3::object::{ObjectHead, PutOutcome};
 pub use s3::{ObjectInfo, S3Config, S3Storage};
