@@ -900,13 +900,13 @@ impl Storage for S3Storage {
 pub const STREAM_PART_MIN: u64 = 8 << 20;
 
 /// Read up to `n` bytes (fewer only at the end of the reader).
-fn read_full(r: &mut dyn std::io::Read, n: usize) -> std::io::Result<Vec<u8>> {
+pub(crate) fn read_full(r: &mut dyn std::io::Read, n: usize) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(n);
     std::io::Read::read_to_end(&mut std::io::Read::take(r, n as u64), &mut buf)?;
     Ok(buf)
 }
 
-fn http_error(status: u16, resp: reqwest::blocking::Response) -> StorageError {
+pub(crate) fn http_error(status: u16, resp: reqwest::blocking::Response) -> StorageError {
     let body = resp.text().unwrap_or_default();
     let snippet: String = body.chars().take(512).collect();
     match status {
@@ -980,7 +980,7 @@ fn rfc3339_to_unix(s: &str) -> i64 {
 /// WHAT IS WORTH ANOTHER ATTEMPT: the gateway saying "too many" (429) or
 /// "not now" (500, 502, 503, 504). Everything else — a 403, a 404, a
 /// malformed request — is an answer, and repeating it only costs time.
-fn worth_retrying(status: u16) -> bool {
+pub(crate) fn worth_retrying(status: u16) -> bool {
     matches!(status, 429 | 500 | 502 | 503 | 504)
 }
 
@@ -1009,7 +1009,7 @@ fn next_continuation_token(body: &str) -> Option<String> {
     extract_tag(body, "NextContinuationToken").map(|v| xml_unescape(&v))
 }
 
-fn extract_tag(body: &str, tag: &str) -> Option<String> {
+pub(crate) fn extract_tag(body: &str, tag: &str) -> Option<String> {
     let open = format!("<{tag}>");
     let close = format!("</{tag}>");
     let start = body.find(&open)? + open.len();
@@ -1017,7 +1017,7 @@ fn extract_tag(body: &str, tag: &str) -> Option<String> {
     Some(body[start..end].to_string())
 }
 
-fn xml_unescape(s: &str) -> String {
+pub(crate) fn xml_unescape(s: &str) -> String {
     // `&amp;` LAST: a key holding the text `&lt;` is listed as `&amp;lt;`
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
@@ -1062,7 +1062,7 @@ fn sign_v4(
     fndn_prim::sigv4::authorization_for(method, path, canonical_query, headers, payload_hash, &creds, region, service, &time)
 }
 
-fn uri_encode(s: &str, encode_slash: bool) -> String {
+pub(crate) fn uri_encode(s: &str, encode_slash: bool) -> String {
     fndn_prim::sigv4::uri_encode(s, encode_slash)
 }
 

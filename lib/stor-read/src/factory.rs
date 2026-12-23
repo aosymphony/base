@@ -9,7 +9,9 @@
 //! | `in_memory`, `mem://` | [`MemStorage`] |
 //! | `file { path }`, `file:///abs/path`, `/abs/path` | [`PosixStorage`] (filesystem flavor detected) |
 //! | `s3 { endpoint, bucket, region }`, `s3://bucket/prefix?endpoint=…&region=…&profile=…&path_style=…` | [`S3Storage`] |
-//! | `custom { kind_id: s3 \| file \| mem, params }` | as above, every parameter by name |
+//! | `azure_blob { account, container }`, `azblob://container/prefix?account=…&endpoint=…` | [`AzureBlobStorage`] |
+//! | `gs://bucket/prefix?endpoint=…` (`custom { kind_id: gcs }`) | [`GcsStorage`] |
+//! | `custom { kind_id: s3 \| azure_blob \| gcs \| file \| mem, params }` | as above, every parameter by name |
 //!
 //! A path after the bucket (`s3://bucket/ao/pkmg`) or a `prefix` parameter
 //! wraps the store in a [`PrefixedStorage`].
@@ -19,6 +21,13 @@
 //! `env:AWS_ACCESS_KEY_ID` and `env:AWS_SECRET_ACCESS_KEY`
 //! ([`StorageFactory::with_s3_credentials`], or the parameters
 //! `access_key_ref` / `secret_key_ref`).
+//!
+//! Azure Blob authorises by `sas_ref`, `token_ref` (Entra ID bearer) or
+//! `key_ref` (the account key; default `env:AZURE_STORAGE_KEY`). GCS
+//! authorises by `token_ref`, `credentials_file` (a service account key;
+//! default `$GOOGLE_APPLICATION_CREDENTIALS`), `auth=metadata` (the VM's
+//! account) or `auth=anonymous`; with none of them named and no
+//! `GOOGLE_APPLICATION_CREDENTIALS`, the metadata server.
 //!
 //! The database and KV kinds (`redb`, `postgres`, `tikv`, …) are built by
 //! their driver crates through the same [`BackendFactory`] trait; this
@@ -32,6 +41,8 @@ use base_persistence::factory::BackendFactory;
 use base_persistence::{default_kind, Backend, BackendKind, PackageId, PersistenceConfig};
 
 use crate::backend::{PosixStorage, PrefixedStorage, Storage, StorageError};
+use crate::azure::{AzureAuth, AzureBlobStorage, AzureConfig};
+use crate::gcs::{GcsAuth, GcsConfig, GcsStorage};
 use crate::memory::MemStorage;
 use crate::s3::{S3Config, S3Storage};
 
@@ -85,7 +96,7 @@ impl StorageFactory {
 
     /// The kinds this factory builds.
     pub fn kinds() -> &'static [&'static str] {
-        &["in_memory", "file", "s3"]
+        &["in_memory", "file", "s3", "azure_blob", "gcs"]
     }
 
     /// A backend from a persistence `Backend` value.
@@ -99,6 +110,12 @@ impl StorageFactory {
                 p.insert("bucket".to_string(), bucket.clone());
                 p.insert("region".to_string(), region.clone());
                 self.s3(&p)
+            }
+            Backend::AzureBlob { account, container } => {
+                let mut p = BTreeMap::new();
+                p.insert("account".to_string(), account.clone());
+                p.insert("container".to_string(), container.clone());
+                self.azure(&p)
             }
             Backend::Custom { kind_id, params } => self.custom(kind_id, params),
             other => Err(StorageError::Backend(format!(
@@ -145,6 +162,8 @@ impl StorageFactory {
     fn custom(&self, kind_id: &str, params: &BTreeMap<String, String>) -> Result<Box<dyn Storage>, StorageError> {
         let store: Box<dyn Storage> = match kind_id {
             "s3" => return self.s3(params),
+            "azure_blob" | "azblob" => return self.azure(params),
+            "gcs" | "gs" => return self.gcs(params),
             "file" | "posix" => {
                 let path = params.get("path").ok_or_else(|| StorageError::Backend("a file backend needs `path`".into()))?;
                 self.posix(Path::new(path))?
@@ -175,6 +194,46 @@ impl StorageFactory {
         Ok(prefixed(Box::new(store), p))
     }
 
+    fn azure(&self, p: &BTreeMap<String, String>) -> Result<Box<dyn Storage>, StorageError> {
+        let need = |k: &str| p.get(k).filter(|v| !v.is_empty()).cloned().ok_or_else(|| StorageError::Backend(format!("an azure_blob backend needs `{k}`")));
+        let (account, container) = (need("account")?, need("container")?);
+        let auth = if let Some(r) = p.get("sas_ref") {
+            AzureAuth::Sas(self.secret(r, "the Azure SAS token")?)
+        } else if let Some(r) = p.get("token_ref") {
+            AzureAuth::Bearer(self.secret(r, "the Azure access token")?)
+        } else {
+            AzureAuth::SharedKey(self.secret(p.get("key_ref").map(String::as_str).unwrap_or("env:AZURE_STORAGE_KEY"), "the Azure storage account key")?)
+        };
+        let cfg = AzureConfig { account, container, endpoint: p.get("endpoint").cloned().unwrap_or_default(), auth };
+        let store = match &self.s3_client {
+            Some(c) => AzureBlobStorage::with_client(cfg, c.clone())?,
+            None => AzureBlobStorage::new(cfg)?,
+        };
+        Ok(prefixed(Box::new(store), p))
+    }
+
+    fn gcs(&self, p: &BTreeMap<String, String>) -> Result<Box<dyn Storage>, StorageError> {
+        let bucket = p.get("bucket").filter(|v| !v.is_empty()).cloned().ok_or_else(|| StorageError::Backend("a gcs backend needs `bucket`".into()))?;
+        let auth = if let Some(r) = p.get("token_ref") {
+            GcsAuth::Token(self.secret(r, "the GCS access token")?)
+        } else if p.get("auth").map(String::as_str) == Some("anonymous") {
+            GcsAuth::Anonymous
+        } else if p.get("auth").map(String::as_str) == Some("metadata") {
+            GcsAuth::MetadataServer { url: String::new() }
+        } else if let Some(f) = p.get("credentials_file").cloned().or_else(|| (self.env)("GOOGLE_APPLICATION_CREDENTIALS").filter(|v| !v.is_empty())) {
+            let json = fndn_prim::secret::secret_text(Path::new(&f)).map_err(|e| StorageError::Backend(format!("the GCS service account key: {e}")))?;
+            GcsAuth::from_service_account_json(&json)?
+        } else {
+            GcsAuth::MetadataServer { url: String::new() }
+        };
+        let cfg = GcsConfig { bucket, endpoint: p.get("endpoint").cloned().unwrap_or_default(), auth };
+        let store = match &self.s3_client {
+            Some(c) => GcsStorage::with_client(cfg, c.clone())?,
+            None => GcsStorage::new(cfg)?,
+        };
+        Ok(prefixed(Box::new(store), p))
+    }
+
     fn secret(&self, reference: &str, what: &str) -> Result<String, StorageError> {
         let r = fndn_prim::secret::SecretRef::parse(reference).map_err(|e| StorageError::Backend(format!("{what}: {e}")))?;
         let env = self.env.clone();
@@ -197,8 +256,8 @@ impl BackendFactory<Box<dyn Storage>> for StorageFactory {
 
     fn supports(&self, kind: BackendKind) -> bool {
         match kind {
-            BackendKind::InMemory | BackendKind::File | BackendKind::S3 => true,
-            BackendKind::Custom(id) => matches!(id.as_str(), "s3" | "file" | "posix" | "in_memory" | "mem" | "memory"),
+            BackendKind::InMemory | BackendKind::File | BackendKind::S3 | BackendKind::AzureBlob => true,
+            BackendKind::Custom(id) => matches!(id.as_str(), "s3" | "azure_blob" | "azblob" | "gcs" | "gs" | "file" | "posix" | "in_memory" | "mem" | "memory"),
             _ => false,
         }
     }
@@ -241,7 +300,18 @@ pub fn parse_url(url: &str) -> Result<Backend, StorageError> {
             }
             Ok(Backend::Custom { kind_id: "s3".into(), params })
         }
-        other => Err(StorageError::Backend(format!("unknown storage URL scheme {other:?} (mem, file, s3)"))),
+        "azblob" | "gs" => {
+            let (top, prefix) = body.split_once('/').unwrap_or((body, ""));
+            if top.is_empty() {
+                return Err(StorageError::Backend(format!("{scheme} URL needs a {}: {scheme}://name[/prefix] (got {u:?})", if scheme == "gs" { "bucket" } else { "container" })));
+            }
+            params.insert(if scheme == "gs" { "bucket" } else { "container" }.into(), top.to_string());
+            if !prefix.trim_matches('/').is_empty() {
+                params.insert("prefix".into(), pct_decode(prefix));
+            }
+            Ok(Backend::Custom { kind_id: if scheme == "gs" { "gcs" } else { "azure_blob" }.into(), params })
+        }
+        other => Err(StorageError::Backend(format!("unknown storage URL scheme {other:?} (mem, file, s3, azblob, gs)"))),
     }
 }
 
@@ -292,7 +362,11 @@ mod tests {
         assert_eq!(params["prefix"], "ao/pkmg");
         assert_eq!(params["endpoint"], "http://rgw:8080");
         assert_eq!(params["profile"], "rgw");
-        for bad in ["s3://", "file://rel/x", "ftp://x", "nothing"] {
+        let Backend::Custom { kind_id, params } = parse_url("azblob://cont/x?account=acct").unwrap() else { panic!() };
+        assert_eq!((kind_id.as_str(), params["container"].as_str(), params["prefix"].as_str(), params["account"].as_str()), ("azure_blob", "cont", "x", "acct"));
+        let Backend::Custom { kind_id, params } = parse_url("gs://bkt").unwrap() else { panic!() };
+        assert_eq!((kind_id.as_str(), params["bucket"].as_str()), ("gcs", "bkt"));
+        for bad in ["s3://", "gs://", "azblob://", "file://rel/x", "ftp://x", "nothing"] {
             assert!(parse_url(bad).is_err(), "{bad}");
         }
     }
@@ -333,6 +407,33 @@ mod tests {
         let f = StorageFactory::new().with_env(env_of(&[("AWS_ACCESS_KEY_ID", "a"), ("AWS_SECRET_ACCESS_KEY", "s")]));
         assert!(f.open(&Backend::S3 { endpoint: "http://127.0.0.1:9".into(), bucket: "b".into(), region: "r".into() }).is_ok());
         assert!(f.open_url("s3://b?path_style=maybe").is_err());
+    }
+
+    #[test]
+    fn azure_and_gcs_from_urls_with_referenced_credentials() {
+        let mut server = mockito::Server::new();
+        let az = server
+            .mock("PUT", "/cont/t/obj")
+            .match_header("authorization", mockito::Matcher::Regex("^SharedKey acct:".into()))
+            .with_status(201)
+            .create();
+        let gs = server
+            .mock("POST", "/upload/storage/v1/b/bkt/o")
+            .match_query(mockito::Matcher::UrlEncoded("name".into(), "p/obj".into()))
+            .match_header("authorization", "Bearer gtok")
+            .with_status(200)
+            .create();
+        let f = StorageFactory::new().with_env(env_of(&[("AZURE_STORAGE_KEY", "a2V5"), ("GTOK", "gtok")]));
+        let a = f.open_url(&format!("azblob://cont/t?account=acct&endpoint={}", server.url())).unwrap();
+        a.put_object("obj", b"x").unwrap();
+        let g = f.open_url(&format!("gs://bkt/p?endpoint={}&token_ref=env:GTOK", server.url())).unwrap();
+        g.put_object("obj", b"y").unwrap();
+        az.assert();
+        gs.assert();
+        // no key anywhere: refused by the reference's name
+        let e = StorageFactory::new().with_env(env_of(&[])).open(&Backend::AzureBlob { account: "a".into(), container: "c".into() }).err().unwrap().to_string();
+        assert!(e.contains("env:AZURE_STORAGE_KEY"), "{e}");
+        assert!(f.supports(BackendKind::AzureBlob));
     }
 
     #[test]
