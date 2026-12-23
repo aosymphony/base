@@ -471,6 +471,14 @@ impl RawTapeStore {
             if inner.catalog.volume_mut(&v).is_none() {
                 inner.catalog.volumes.push(VolumeState { volume: v.clone(), sequence: seq, files: 0, full: false, kad: None });
             }
+            // the cartridge already in the drive (loaded by the catch-up before
+            // its catalog entry existed): its KAD is the one the drive holds
+            if inner.drive.as_ref().is_some_and(|(x, _)| *x == v) {
+                let k = inner.loaded_kad.clone();
+                if let Some(s) = inner.catalog.volume_mut(&v) {
+                    s.kad = k;
+                }
+            }
             if self.rotated_out(&inner.catalog, &v) {
                 inner.catalog.volume_mut(&v).unwrap().full = true;
                 inner.catalog.save(&self.catalog_path())?;
