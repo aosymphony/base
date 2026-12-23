@@ -1,6 +1,6 @@
 [package]
 name = "base-profile"
-description = "AO Platform — profile-based CLI configuration. Reads $AO_HOME/config/profiles.yaml, resolves the active profile from $AO_PROFILE or the config's `current` field, and resolves secrets indirectly (env vars or keyring references) so credentials never live in CLI flags."
+description = "AO Platform — profile-based CLI configuration. Reads $AO_HOME/config/profiles.yaml, resolves the active profile from $AO_PROFILE or the config's `current` field, and resolves secrets indirectly (env vars, OS keyring or OpenBao references) so credentials never live in CLI flags."
 version      = { workspace = true }
 edition      = { workspace = true }
 rust-version = { workspace = true }
@@ -18,6 +18,13 @@ thiserror   = "2"
 tracing.workspace = true
 # AO_HOME as the fleet resolves it (fndn_prim::place)
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.72" }
+# kind: keyring — the OS credential store (Linux: kernel keyutils, no D-Bus)
+keyring = { version = "3.6", default-features = false, features = ["linux-native", "apple-native", "windows-native"], optional = true }
+
+[features]
+default = ["os-keyring"]
+# kind: keyring reads the OS credential store; off: every keyring lookup fails with a reason
+os-keyring = ["dep:keyring"]
 
 [dev-dependencies]
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.72", features = ["fixtures"] }

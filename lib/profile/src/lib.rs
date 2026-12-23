@@ -59,11 +59,15 @@
 //!
 //! - `{ kind: env, name: AO_FOO }` — read `$AO_FOO`
 //! - `{ kind: keyring, service: S, account: A }` — read from the
-//!   OS keyring (pending — returns `NotImplemented` in v1)
+//!   OS credential store (Linux kernel keyutils through keyring-rs;
+//!   [`KeyringStore`] is the seam)
+//! - `{ kind: openbao, path: P, field: F, connection: C }` — one field
+//!   of an OpenBao (Vault-compatible) secret, read through safe's
+//!   resolver (`vault:<connection>/<path>#<field>`, fndn_prim's one
+//!   resolution path: AO's access policy and audit apply; the access
+//!   key stays in OpenBao). `connection` defaults to `openbao`.
 //! - `{ kind: literal, value: "x" }` — literal for tests only; emits
 //!   a tracing warning to discourage production use
-//!
-//! The keyring variant is the long-term plan; v1 ships env-only.
 
 #![forbid(unsafe_code)]
 
@@ -97,7 +101,9 @@ pub enum ProfileError {
     #[error("secret ref {name} could not be resolved: {reason}")]
     SecretUnresolved { name: String, reason: String },
 
-    #[error("keyring resolution not implemented in v1; use env or literal")]
+    /// No longer returned: `kind: keyring` is resolved through the OS
+    /// credential store. Kept so callers that name it still compile.
+    #[error("keyring resolution not implemented; use env or literal")]
     KeyringNotImplemented,
 }
 
@@ -171,12 +177,22 @@ pub enum SecretRef {
     Env {
         name: String,
     },
-    /// Read from the OS keyring. Not yet implemented; resolution
-    /// returns `KeyringNotImplemented`. Shape is stable so callers
-    /// can pre-populate configs.
+    /// Read from the OS credential store (service + account).
     Keyring {
         service: String,
         account: String,
+    },
+    /// One field of an OpenBao (Vault-compatible) secret, read through
+    /// safe's resolver as `vault:<connection>/<path>#<field>`.
+    #[serde(rename = "openbao")]
+    OpenBao {
+        /// The OpenBao connection safe knows (default `openbao`).
+        #[serde(default = "default_openbao_connection")]
+        connection: String,
+        /// The secret's path under the connection (`kv/ao/prod`).
+        path: String,
+        /// The field of the secret (`api_token`).
+        field: String,
     },
     /// Literal value — for tests only. Using this in production
     /// defeats the whole point of the indirection. `resolve_secret`
@@ -184,6 +200,25 @@ pub enum SecretRef {
     Literal {
         value: String,
     },
+}
+
+/// The connection a `kind: openbao` reference names when it names none.
+pub const DEFAULT_OPENBAO_CONNECTION: &str = "openbao";
+
+fn default_openbao_connection() -> String {
+    DEFAULT_OPENBAO_CONNECTION.to_string()
+}
+
+impl SecretRef {
+    /// The reference as a line may show it (never the value).
+    pub fn shown(&self) -> String {
+        match self {
+            SecretRef::Env { name } => format!("env:{name}"),
+            SecretRef::Keyring { service, account } => format!("keyring:{service}/{account}"),
+            SecretRef::OpenBao { connection, path, field } => format!("vault:{connection}/{path}#{field}"),
+            SecretRef::Literal { .. } => "<literal>".into(),
+        }
+    }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -286,16 +321,28 @@ pub fn select_active_with_env<'a>(
 /// Resolve a secret reference to its concrete value.
 ///
 /// - `Env { name }` → `std::env::var(name)`
-/// - `Keyring { .. }` → `KeyringNotImplemented` in v1
+/// - `Keyring { service, account }` → the OS credential store
+/// - `OpenBao { connection, path, field }` → safe's resolver
 /// - `Literal { value }` → `value`, with a tracing warn logged
 pub fn resolve_secret(r: &SecretRef) -> ProfileResult<String> {
     resolve_secret_with_env(r, &RealEnv)
 }
 
-/// Test-friendly variant.
+/// Test-friendly variant (the real OS credential store).
 pub fn resolve_secret_with_env(
     r: &SecretRef,
     env: &dyn EnvReader,
+) -> ProfileResult<String> {
+    resolve_secret_with(r, env, &OsKeyring)
+}
+
+/// [`resolve_secret`] with an injectable environment and credential store.
+/// The environment is also the one safe's resolver is found by
+/// (`AOEX_SAFE_BIN`, `AO_SAFE_BIN`, `$AO_HOME/bin`, `PATH`).
+pub fn resolve_secret_with(
+    r: &SecretRef,
+    env: &dyn EnvReader,
+    keyring: &dyn KeyringStore,
 ) -> ProfileResult<String> {
     match r {
         SecretRef::Env { name } => env.get(name)
@@ -303,7 +350,26 @@ pub fn resolve_secret_with_env(
                 name: name.clone(),
                 reason: format!("env var {name} is not set"),
             }),
-        SecretRef::Keyring { .. } => Err(ProfileError::KeyringNotImplemented),
+        SecretRef::Keyring { service, account } => match keyring.get(service, account) {
+            Ok(Some(v)) => Ok(v),
+            Ok(None) => Err(ProfileError::SecretUnresolved {
+                name: r.shown(),
+                reason: format!("no entry for service {service:?}, account {account:?} in the OS credential store"),
+            }),
+            Err(why) => Err(ProfileError::SecretUnresolved { name: r.shown(), reason: why }),
+        },
+        SecretRef::OpenBao { connection, path, field } => {
+            let reference = fndn_prim::secret::SecretRef::Vault { conn: connection.clone(), path: path.clone(), field: field.clone() };
+            let get = |k: &str| env.get(k);
+            let ctx = fndn_prim::secret::Resolver { env: &get, roots: fndn_prim::place::Roots::here() };
+            let secret = reference
+                .resolve_with(&ctx, "base", "a profile secret")
+                .map_err(|e| ProfileError::SecretUnresolved { name: r.shown(), reason: e.to_string() })?;
+            secret.text().map(str::to_string).ok_or_else(|| ProfileError::SecretUnresolved {
+                name: r.shown(),
+                reason: "the value is not UTF-8 text".into(),
+            })
+        }
         SecretRef::Literal { value } => {
             tracing::warn!(
                 "SecretRef::Literal in use — do not deploy configs with literal secrets; \
@@ -311,6 +377,63 @@ pub fn resolve_secret_with_env(
             );
             Ok(value.clone())
         }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// OS credential store
+// ═══════════════════════════════════════════════════════════════════
+
+/// The OS credential store a `kind: keyring` reference reads.
+/// `Ok(None)`: no such entry; `Err`: the store failed (the text names
+/// the store, never a value).
+pub trait KeyringStore {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String>;
+}
+
+/// The credential store of this OS through keyring-rs (Linux: the
+/// kernel keyutils; macOS Keychain; Windows Credential Manager).
+/// Without the `os-keyring` feature every lookup fails with a reason.
+pub struct OsKeyring;
+
+impl KeyringStore for OsKeyring {
+    #[cfg(feature = "os-keyring")]
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+        let entry = keyring::Entry::new(service, account).map_err(|e| format!("OS credential store: {e}"))?;
+        match entry.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("OS credential store: {e}")),
+        }
+    }
+
+    #[cfg(not(feature = "os-keyring"))]
+    fn get(&self, _service: &str, _account: &str) -> Result<Option<String>, String> {
+        Err("this build has no OS credential store (feature os-keyring off)".into())
+    }
+}
+
+/// An in-memory credential store for tests.
+#[derive(Default)]
+pub struct StubKeyring {
+    pub entries: BTreeMap<(String, String), String>,
+    /// When set, every lookup fails with this reason.
+    pub fail: Option<String>,
+}
+
+impl StubKeyring {
+    pub fn with(mut self, service: impl Into<String>, account: impl Into<String>, value: impl Into<String>) -> Self {
+        self.entries.insert((service.into(), account.into()), value.into());
+        self
+    }
+}
+
+impl KeyringStore for StubKeyring {
+    fn get(&self, service: &str, account: &str) -> Result<Option<String>, String> {
+        if let Some(why) = &self.fail {
+            return Err(why.clone());
+        }
+        Ok(self.entries.get(&(service.to_string(), account.to_string())).cloned())
     }
 }
 
@@ -564,13 +687,110 @@ profiles:
     }
 
     #[test]
-    fn secret_ref_keyring_returns_not_implemented() {
-        let r = SecretRef::Keyring {
-            service: "aomation".into(),
-            account: "prod".into(),
-        };
-        let err = resolve_secret_with_env(&r, &StubEnv::new()).unwrap_err();
-        assert!(matches!(err, ProfileError::KeyringNotImplemented));
+    fn secret_ref_keyring_reads_the_credential_store() {
+        let r = SecretRef::Keyring { service: "aomation".into(), account: "prod".into() };
+        let store = StubKeyring::default().with("aomation", "prod", "kr-value");
+        assert_eq!(resolve_secret_with(&r, &StubEnv::new(), &store).unwrap(), "kr-value");
+    }
+
+    #[test]
+    fn secret_ref_keyring_missing_entry_names_service_and_account() {
+        let r = SecretRef::Keyring { service: "aomation".into(), account: "ghost".into() };
+        let err = resolve_secret_with(&r, &StubEnv::new(), &StubKeyring::default()).unwrap_err();
+        match err {
+            ProfileError::SecretUnresolved { name, reason } => {
+                assert_eq!(name, "keyring:aomation/ghost");
+                assert!(reason.contains("\"ghost\""), "{reason}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn secret_ref_keyring_store_failure_is_unresolved_never_not_implemented() {
+        let r = SecretRef::Keyring { service: "aomation".into(), account: "prod".into() };
+        let store = StubKeyring { fail: Some("store locked".into()), ..Default::default() };
+        let err = resolve_secret_with(&r, &StubEnv::new(), &store).unwrap_err();
+        assert!(matches!(err, ProfileError::SecretUnresolved { ref reason, .. } if reason == "store locked"), "{err:?}");
+    }
+
+    /// The real OS store (Linux: kernel keyutils): written through
+    /// keyring-rs, read back through the profile. Skipped where the
+    /// process has no keyring (a container without keyctl).
+    #[cfg(feature = "os-keyring")]
+    #[test]
+    fn secret_ref_keyring_round_trips_through_the_os_store() {
+        let service = format!("ao-base-test-{}", std::process::id());
+        let Ok(entry) = keyring::Entry::new(&service, "prod") else { return };
+        if entry.set_password("os-kr-value").is_err() {
+            eprintln!("no OS keyring here — skipped");
+            return;
+        }
+        let r = SecretRef::Keyring { service: service.clone(), account: "prod".into() };
+        let got = resolve_secret_with_env(&r, &StubEnv::new());
+        let _ = entry.delete_credential();
+        assert_eq!(got.unwrap(), "os-kr-value");
+    }
+
+    fn stub_safe(dir: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = dir.join("aoex-safe");
+        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bin
+    }
+
+    #[test]
+    fn secret_ref_openbao_reads_through_safes_resolver() {
+        let dir = tempfile::tempdir().unwrap();
+        // the stub resolver echoes the reference it was asked for, so the
+        // test proves the vault: form, the consumer and the field
+        let bin = stub_safe(dir.path(), r#"[ "$1 $2" = "resolve ref" ] || exit 2; printf '%s|%s\n' "$4" "$6""#);
+        let env = StubEnv::new().with("AOEX_SAFE_BIN", bin.to_string_lossy());
+        let r: SecretRef = serde_yaml::from_str("kind: openbao\npath: kv/ao/prod\nfield: api_token\n").unwrap();
+        let v = resolve_secret_with(&r, &env, &StubKeyring::default()).unwrap();
+        assert_eq!(v, "vault:openbao/kv/ao/prod#api_token|base");
+    }
+
+    #[test]
+    fn secret_ref_openbao_named_connection_and_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = stub_safe(dir.path(), "echo 'refused by policy' >&2; exit 3");
+        let env = StubEnv::new().with("AOEX_SAFE_BIN", bin.to_string_lossy());
+        let r = SecretRef::OpenBao { connection: "bao-eu".into(), path: "kv/x".into(), field: "f".into() };
+        let err = resolve_secret_with(&r, &env, &StubKeyring::default()).unwrap_err();
+        match err {
+            ProfileError::SecretUnresolved { name, reason } => {
+                assert_eq!(name, "vault:bao-eu/kv/x#f");
+                assert!(reason.contains("refused by policy"), "{reason}");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn secret_ref_openbao_never_recurses_inside_safe() {
+        let r = SecretRef::OpenBao { connection: "openbao".into(), path: "kv/x".into(), field: "f".into() };
+        let env = StubEnv::new().with("AO_SAFE_RESOLVING", "1");
+        assert!(resolve_secret_with(&r, &env, &StubKeyring::default()).is_err());
+    }
+
+    #[test]
+    fn secret_ref_openbao_yaml_shape() {
+        let r: SecretRef = serde_yaml::from_str("kind: openbao\nconnection: bao2\npath: kv/a\nfield: t\n").unwrap();
+        assert!(matches!(r, SecretRef::OpenBao { ref connection, .. } if connection == "bao2"));
+        let back = serde_yaml::to_string(&r).unwrap();
+        assert!(back.contains("kind: openbao"), "{back}");
+        assert!(serde_yaml::from_str::<SecretRef>("kind: openbao\npath: kv/a\n").is_err(), "field is required");
+    }
+
+    #[test]
+    fn resolve_with_env_leaves_an_unresolved_openbao_secret_none() {
+        let yaml = "profiles:\n  p:\n    api_url: https://x\n    api_token_ref:\n      kind: openbao\n      path: kv/p\n      field: t\n";
+        let cfg: ProfilesConfig = serde_yaml::from_str(yaml).unwrap();
+        let env = StubEnv::new().with("AOEX_SAFE_BIN", "/nonexistent/aoex-safe").with("PATH", "/nonexistent");
+        let r = resolve_with_env(&cfg, None, &env).unwrap();
+        assert!(r.api_token.is_none());
     }
 
     #[test]
