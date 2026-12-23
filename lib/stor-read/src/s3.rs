@@ -902,7 +902,7 @@ pub const STREAM_PART_MIN: u64 = 8 << 20;
 /// Read up to `n` bytes (fewer only at the end of the reader).
 fn read_full(r: &mut dyn std::io::Read, n: usize) -> std::io::Result<Vec<u8>> {
     let mut buf = Vec::with_capacity(n);
-    std::io::Read::take(r, n as u64).read_to_end(&mut buf)?;
+    std::io::Read::read_to_end(&mut std::io::Read::take(r, n as u64), &mut buf)?;
     Ok(buf)
 }
 
