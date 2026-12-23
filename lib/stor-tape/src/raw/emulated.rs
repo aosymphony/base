@@ -13,12 +13,18 @@
 //! cartridge full (`ErrorKind::StorageFull`, the data that fitted is
 //! written — the file is torn), which is how spanning a pool's cartridges
 //! is tested.
+//!
+//! HARDWARE ENCRYPTION is emulated ([`super::keys`]): with a key set, a new
+//! tape file gets its KAD and the key's fingerprint beside it
+//! (`<n>.kad`, the clear KAD a real drive writes with each record) and its
+//! payload scrambled; reading it needs the same key in the drive.
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::drive::{TapeDrive, TapePos};
+use super::keys::TapeKey;
 
 /// One emulated cartridge in one emulated drive.
 pub struct FileTapeDrive {
@@ -31,6 +37,12 @@ pub struct FileTapeDrive {
     offset: u64,
     writer: Option<fs::File>,
     reader: Option<io::BufReader<fs::File>>,
+    /// The key set in the drive (hardware encryption).
+    key: Option<TapeKey>,
+    /// The file being written is encrypted (with `key`).
+    writing_encrypted: bool,
+    /// The file being read is encrypted (with `key`).
+    reading_encrypted: bool,
 }
 
 fn name(n: u64) -> String {
@@ -39,6 +51,10 @@ fn name(n: u64) -> String {
 
 fn open_name(n: u64) -> String {
     format!("{n:08}.open")
+}
+
+fn kad_name(n: u64) -> String {
+    format!("{n:08}.kad")
 }
 
 impl FileTapeDrive {
@@ -58,7 +74,7 @@ impl FileTapeDrive {
                 }
             }
         }
-        Ok(Self { dir: dir.to_path_buf(), block_size: block_size.max(512), capacity, file: 0, offset: 0, writer: None, reader: None })
+        Ok(Self { dir: dir.to_path_buf(), block_size: block_size.max(512), capacity, file: 0, offset: 0, writer: None, reader: None, key: None, writing_encrypted: false, reading_encrypted: false })
     }
 
     /// The cartridge's directory.
@@ -78,9 +94,24 @@ impl FileTapeDrive {
     fn used(&self) -> io::Result<u64> {
         let mut total = 0;
         for e in fs::read_dir(&self.dir)?.flatten() {
+            if e.file_name().to_string_lossy().ends_with(".kad") {
+                continue; // the KAD is no payload
+            }
             total += e.metadata()?.len();
         }
         Ok(total)
+    }
+
+    /// The KAD and key fingerprint tape file `n` was written with.
+    fn file_kad(&self, n: u64) -> io::Result<Option<(String, String)>> {
+        match fs::read_to_string(self.dir.join(kad_name(n))) {
+            Ok(t) => {
+                let mut l = t.lines();
+                Ok(Some((l.next().unwrap_or("").to_string(), l.next().unwrap_or("").to_string())))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     /// TEST ONLY: the writer dies — the current file stays `.open`, no
@@ -118,6 +149,10 @@ impl FileTapeDrive {
             }
             if eb {
                 fs::remove_file(b)?;
+            }
+            let k = self.dir.join(kad_name(n));
+            if k.is_file() {
+                fs::remove_file(k)?;
             }
             n += 1;
         }
@@ -171,13 +206,25 @@ impl TapeDrive for FileTapeDrive {
             w.lock()?;
             self.writer = Some(w);
             self.offset = 0;
+            self.writing_encrypted = false;
+            if let Some(k) = &self.key {
+                fs::write(self.dir.join(kad_name(self.file)), format!("{}\n{}\n", k.kad(), k.fingerprint()))?;
+                self.writing_encrypted = true;
+            }
         }
         let fits = match self.capacity {
             Some(cap) => cap.saturating_sub(self.used()?).min(data.len() as u64) as usize,
             None => data.len(),
         };
         let w = self.writer.as_mut().expect("writer");
-        w.write_all(&data[..fits])?;
+        match (&self.key, self.writing_encrypted) {
+            (Some(k), true) => {
+                let mut scrambled = data[..fits].to_vec();
+                k.emulate_xor(self.file, self.offset, &mut scrambled);
+                w.write_all(&scrambled)?;
+            }
+            _ => w.write_all(&data[..fits])?,
+        }
         self.offset += fits as u64;
         if fits < data.len() {
             w.flush()?;
@@ -209,6 +256,19 @@ impl TapeDrive for FileTapeDrive {
                     e
                 }
             })?;
+            self.reading_encrypted = match self.file_kad(self.file)? {
+                None => false,
+                Some((kad, fp)) => match &self.key {
+                    Some(k) if k.kad() == kad && k.fingerprint() == fp => true,
+                    Some(k) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::PermissionDenied,
+                            format!("tape file {} is encrypted with key {kad}; the drive holds key {} (another key)", self.file, k.kad()),
+                        ))
+                    }
+                    None => return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("tape file {} is encrypted with key {kad}; the drive holds no key", self.file))),
+                },
+            };
             let mut r = io::BufReader::with_capacity(self.block_size, f);
             if self.offset > 0 {
                 io::copy(&mut (&mut r).take(self.offset), &mut io::sink())?;
@@ -216,6 +276,11 @@ impl TapeDrive for FileTapeDrive {
             self.reader = Some(r);
         }
         let n = self.reader.as_mut().expect("reader").read(buf)?;
+        if self.reading_encrypted {
+            if let Some(k) = &self.key {
+                k.emulate_xor(self.file, self.offset, &mut buf[..n]);
+            }
+        }
         if n == 0 && !buf.is_empty() {
             // the filemark: stand at the next file
             self.reader = None;
@@ -225,6 +290,19 @@ impl TapeDrive for FileTapeDrive {
         }
         self.offset += n as u64;
         Ok(n)
+    }
+
+    fn set_encryption(&mut self, key: Option<&TapeKey>) -> io::Result<()> {
+        if self.writer.is_some() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "the key changes between tape files only (a file is being written)"));
+        }
+        self.reader = None; // the next read checks the file against the new key
+        self.key = key.cloned();
+        Ok(())
+    }
+
+    fn record_kad(&mut self) -> io::Result<Option<String>> {
+        Ok(self.file_kad(self.file)?.map(|(kad, _)| kad))
     }
 }
 
@@ -320,5 +398,52 @@ mod tests {
         }
         assert_eq!(t.tell().unwrap(), TapePos { file: 0, block: 2 });
         assert_eq!(read_file(&mut t, None).unwrap().len(), 1024, "the rest of the file");
+    }
+
+    #[test]
+    fn an_encrypted_tape_file_needs_its_key_and_carries_its_kad() {
+        let d = tempfile::tempdir().unwrap();
+        let k1 = TapeKey::new("k1", [1u8; 32]).unwrap();
+        let k2 = TapeKey::new("k2", [2u8; 32]).unwrap();
+        let mut t = FileTapeDrive::open(d.path(), 512, None).unwrap();
+        t.write(b"clear").unwrap();
+        t.write_filemark().unwrap();
+        t.set_encryption(Some(&k1)).unwrap();
+        t.write(b"secret-payload").unwrap();
+        assert!(t.set_encryption(None).is_err(), "never inside a tape file");
+        t.write_filemark().unwrap();
+        assert_ne!(std::fs::read(d.path().join("00000001.tf")).unwrap(), b"secret-payload");
+        t.position(1).unwrap();
+        assert_eq!(t.record_kad().unwrap().as_deref(), Some("k1"));
+        assert_eq!(read_file(&mut t, None).unwrap(), b"secret-payload");
+        // the clear file reads with a key in the drive too (mixed)
+        t.position(0).unwrap();
+        assert_eq!(t.record_kad().unwrap(), None);
+        assert_eq!(read_file(&mut t, None).unwrap(), b"clear");
+        // another key, or none: refused, nothing handed out
+        for k in [Some(&k2), None] {
+            t.set_encryption(k).unwrap();
+            t.position(1).unwrap();
+            let e = read_file(&mut t, None).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
+            assert!(e.to_string().contains("k1"), "{e}");
+        }
+        // a read resumed inside the file unscrambles from where it stands
+        t.set_encryption(Some(&k1)).unwrap();
+        t.position(1).unwrap();
+        let mut b = [0u8; 7];
+        let mut got = 0;
+        while got < b.len() {
+            got += t.read(&mut b[got..]).unwrap();
+        }
+        assert_eq!(&b, b"secret-");
+        t.position(1).unwrap();
+        // rewriting from file 1 in clear drops its KAD
+        t.set_encryption(None).unwrap();
+        t.write(b"again").unwrap();
+        t.write_filemark().unwrap();
+        assert!(!d.path().join("00000001.kad").exists());
+        t.position(1).unwrap();
+        assert_eq!(read_file(&mut t, None).unwrap(), b"again");
     }
 }

@@ -56,6 +56,8 @@ pub struct StDrive {
     dev: PathBuf,
     block_size: usize,
     mt: String,
+    /// The drive's encryption control (`stenc` 2.x, `$AO_STENC` or PATH).
+    stenc: String,
     runner: Box<dyn MtRunner>,
     open: Open,
     rbuf: Vec<u8>,
@@ -94,9 +96,15 @@ impl StDrive {
                 format!("tape drive {}: a rewinding device — a chain needs the non-rewinding one (/dev/n{name})", dev.display()),
             ));
         }
-        let d = StDrive { dev: dev.to_path_buf(), block_size: block_size.max(512), mt: mt.to_string(), runner, open: Open::None, rbuf: Vec::new(), rpos: 0, rlen: 0 };
+        let d = StDrive { dev: dev.to_path_buf(), block_size: block_size.max(512), mt: mt.to_string(), stenc: std::env::var("AO_STENC").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "stenc".into()), runner, open: Open::None, rbuf: Vec::new(), rpos: 0, rlen: 0 };
         d.mt(&["setblk", "0"])?;
         Ok(d)
+    }
+
+    /// The encryption control tool (`stenc`) this drive runs.
+    pub fn with_stenc(mut self, stenc: &str) -> Self {
+        self.stenc = stenc.to_string();
+        self
     }
 
     /// The `mt` arguments for an operation on this drive.
@@ -141,6 +149,41 @@ impl Drop for StDrive {
 }
 
 impl TapeDrive for StDrive {
+    /// The key through `stenc` (SCSI SECURITY PROTOCOL OUT) on the closed
+    /// device: the key file lives in a private directory (0700, the file
+    /// 0600) for the one call and is removed after it; `--ckod` makes the
+    /// drive forget the key when the cartridge is unloaded.
+    fn set_encryption(&mut self, key: Option<&super::keys::TapeKey>) -> io::Result<()> {
+        self.close()?;
+        let dev = self.dev.display().to_string();
+        match key {
+            None => self.runner.run(&self.stenc, &super::keys::stenc::off_args(&dev)).map(|_| ()),
+            Some(k) => {
+                use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+                let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+                let dir = base.join(format!("ao-tape-key-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
+                std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+                let file = dir.join("key");
+                let result = (|| {
+                    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file)?;
+                    f.write_all(super::keys::stenc::key_file(k).as_bytes())?;
+                    drop(f);
+                    self.runner.run(&self.stenc, &super::keys::stenc::on_args(&dev, &file.display().to_string())).map(|_| ())
+                })();
+                let _ = std::fs::remove_file(&file);
+                let _ = std::fs::remove_dir(&dir);
+                result
+            }
+        }
+    }
+
+    /// The KAD `stenc`'s status names for the next block.
+    fn record_kad(&mut self) -> io::Result<Option<String>> {
+        self.close()?;
+        let out = self.runner.run(&self.stenc, &super::keys::stenc::status_args(&self.dev.display().to_string()))?;
+        Ok(super::keys::stenc::parse_kad(&out))
+    }
+
     fn block_size(&self) -> usize {
         self.block_size
     }
@@ -227,6 +270,47 @@ mod tests {
         let p = d.path().join("nst0");
         std::fs::write(&p, b"").unwrap();
         p
+    }
+
+    /// Records each call and, for a `-k` call, the key file's content and
+    /// mode at the time of the call.
+    struct KeySpy(Arc<Mutex<Vec<(Vec<String>, Option<(String, u32)>)>>>);
+
+    impl MtRunner for KeySpy {
+        fn run(&self, bin: &str, args: &[String]) -> io::Result<String> {
+            use std::os::unix::fs::PermissionsExt;
+            let mut v = vec![bin.to_string()];
+            v.extend(args.iter().cloned());
+            let seen = args.iter().position(|a| a == "-k").and_then(|i| args.get(i + 1)).map(|p| {
+                (std::fs::read_to_string(p).unwrap(), std::fs::metadata(p).unwrap().permissions().mode() & 0o777)
+            });
+            self.0.lock().unwrap().push((v, seen));
+            Ok("Key descriptor: k2026a\n".into())
+        }
+    }
+
+    #[test]
+    fn the_key_goes_to_the_drive_through_stenc_and_its_file_is_gone_after() {
+        let d = tempfile::tempdir().unwrap();
+        let dev = fake_dev(&d);
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut t = StDrive::with_runner(&dev, 262144, "mt", Box::new(KeySpy(log.clone()))).unwrap().with_stenc("/opt/stenc");
+        let key = crate::raw::keys::TapeKey::new("k2026a", [0xab; 32]).unwrap();
+        t.set_encryption(Some(&key)).unwrap();
+        assert_eq!(t.record_kad().unwrap().as_deref(), Some("k2026a"));
+        t.set_encryption(None).unwrap();
+        let got = log.lock().unwrap().clone();
+        let dev_s = dev.display().to_string();
+        let (on, seen) = &got[1];
+        assert_eq!(on[..7], ["/opt/stenc", "-f", dev_s.as_str(), "-e", "on", "-d", "on"]);
+        let (content, mode) = seen.clone().expect("the key file existed during the call");
+        assert_eq!(content, format!("{}\nk2026a\n", "ab".repeat(32)));
+        assert_eq!(mode, 0o600);
+        let key_path = &on[on.iter().position(|a| a == "-k").unwrap() + 1];
+        assert!(!std::path::Path::new(key_path).exists(), "the key file is removed after the call");
+        assert!(on.contains(&"--ckod".to_string()));
+        assert_eq!(got[2].0, ["/opt/stenc", "-f", dev_s.as_str()]);
+        assert_eq!(got[3].0, ["/opt/stenc", "-f", dev_s.as_str(), "-e", "off", "-d", "off"]);
     }
 
     #[test]

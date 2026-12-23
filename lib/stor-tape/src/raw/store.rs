@@ -39,6 +39,7 @@ use serde::{Deserialize, Serialize};
 use stor_ioc::PosixFsFlavor;
 
 use super::drive::TapeDrive;
+use super::keys::TapeKeys;
 use super::library::LibraryDef;
 use super::record::{self, Header, Kind, Placement, HEADER_LEN};
 use crate::TapeError;
@@ -64,6 +65,10 @@ pub struct VolumeState {
     /// The end of the medium was reached: nothing more is appended.
     #[serde(default)]
     pub full: bool,
+    /// The KAD of the key the cartridge is written with (LTO hardware
+    /// encryption, [`super::keys`]); `None`: written in clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kad: Option<String>,
 }
 
 /// A committed transaction.
@@ -134,6 +139,8 @@ struct Inner {
     stats: StorageStats,
     lock: Option<std::fs::File>,
     reconciled: bool,
+    /// The KAD of the cartridge in the drive (`None`: clear or blank).
+    loaded_kad: Option<String>,
 }
 
 /// A chain's (or any transactional key space's) store on a tape pool.
@@ -148,6 +155,8 @@ pub struct RawTapeStore {
     cache_max: u64,
     /// How long a write waits for another writer of the pool.
     lock_wait: std::time::Duration,
+    /// The host's tape keys (`None`: no pool of this host is encrypted).
+    keys: Option<std::sync::Arc<TapeKeys>>,
     inner: Mutex<Inner>,
 }
 
@@ -195,7 +204,22 @@ impl RawTapeStore {
     /// The store of `pool` in the library `library` defined by `def`, its
     /// catalog and cache in `state_dir`. A missing catalog is rebuilt from
     /// the cartridges.
+    /// The host's tape keys are read from [`TapeKeys::load_default`].
     pub fn open(library: &str, def: &LibraryDef, pool: &str, state_dir: &Path, commit_name: &str, txn_of: TxnOf) -> Result<Self, TapeError> {
+        let keys = TapeKeys::load_default()?.map(std::sync::Arc::new);
+        Self::open_with_keys(library, def, pool, state_dir, commit_name, txn_of, keys)
+    }
+
+    /// [`RawTapeStore::open`] with the tape keys given (`None`: in clear).
+    pub fn open_with_keys(
+        library: &str,
+        def: &LibraryDef,
+        pool: &str,
+        state_dir: &Path,
+        commit_name: &str,
+        txn_of: TxnOf,
+        keys: Option<std::sync::Arc<TapeKeys>>,
+    ) -> Result<Self, TapeError> {
         let volumes = def.pool(library, pool)?.volumes.clone();
         std::fs::create_dir_all(state_dir.join(CACHE_DIRNAME))?;
         let found = RawTapeCatalog::load(&state_dir.join(CATALOG_FILENAME))?;
@@ -217,7 +241,8 @@ impl RawTapeStore {
             txn_of,
             cache_max: DEFAULT_CACHE_MAX,
             lock_wait: std::time::Duration::from_secs(600),
-            inner: Mutex::new(Inner { catalog, drive: None, pending: BTreeMap::new(), cursor: None, stats: StorageStats::default(), lock: None, reconciled: false }),
+            keys,
+            inner: Mutex::new(Inner { catalog, drive: None, pending: BTreeMap::new(), cursor: None, stats: StorageStats::default(), lock: None, reconciled: false, loaded_kad: None }),
         };
         if fresh {
             store.rebuild_catalog()?;
@@ -267,6 +292,11 @@ impl RawTapeStore {
             inner.cursor = None;
             let mut d = self.def.open_drive(volume)?;
             let eod = d.position_eod()?;
+            let kad = self.set_key(d.as_mut(), volume, eod)?;
+            if let Some(s) = inner.catalog.volume_mut(volume) {
+                s.kad = kad.clone();
+            }
+            inner.loaded_kad = kad;
             if eod > 0 {
                 d.position(0)?;
                 let label = read_header(d.as_mut())?;
@@ -284,6 +314,40 @@ impl RawTapeStore {
             inner.drive = Some((volume.to_string(), d));
         }
         Ok(&mut inner.drive.as_mut().unwrap().1)
+    }
+
+    /// THE KEY FOR THE CARTRIDGE JUST LOADED: a written one is read (and
+    /// appended to) with the key its label record's KAD names; a blank one
+    /// is written with the pool's key. Returns the cartridge's KAD.
+    fn set_key(&self, d: &mut dyn TapeDrive, volume: &str, eod: u64) -> Result<Option<String>, TapeError> {
+        let kad = if eod > 0 {
+            d.position(0)?;
+            d.record_kad()?
+        } else {
+            None
+        };
+        let refuse = |msg: String| TapeError::Volume { volume: volume.into(), msg };
+        let Some(keys) = &self.keys else {
+            return match kad {
+                Some(k) => Err(refuse(format!("the cartridge is encrypted with key {k}; this host has no tape key definitions ($AO_HOME/config/tape/keys.yaml)"))),
+                None => Ok(None),
+            };
+        };
+        let key = match (&kad, eod) {
+            (Some(k), _) => Some(keys.key(k).map_err(refuse)?),
+            (None, 0) => keys.write_key(&self.library, &self.pool).map_err(refuse)?,
+            (None, _) => None,
+        };
+        d.set_encryption(key.as_ref())?;
+        Ok(key.map(|k| k.kad().to_string()))
+    }
+
+    /// KEY ROTATION: a written cartridge whose key is not the pool's
+    /// current one takes no more appends.
+    fn rotated_out(&self, cat: &RawTapeCatalog, volume: &str) -> bool {
+        let Some(keys) = &self.keys else { return false };
+        let want = keys.write_kad(&self.library, &self.pool);
+        cat.volumes.iter().any(|s| s.volume == volume && s.files > 0 && s.kad.as_deref() != want)
     }
 
     /// The cartridge appends go to: the last one written unless full, else
@@ -339,7 +403,8 @@ impl RawTapeStore {
             if let Some(prev) = cat.volumes.last_mut() {
                 prev.full = true; // a later cartridge is written: this one was closed
             }
-            cat.volumes.push(VolumeState { volume: v.clone(), sequence: i as u32 + 1, files: eod, full: false });
+            let kad = inner.loaded_kad.clone();
+            cat.volumes.push(VolumeState { volume: v.clone(), sequence: i as u32 + 1, files: eod, full: false, kad });
         }
         inner.cursor = None;
         cat.save(&self.catalog_path())?;
@@ -378,7 +443,7 @@ impl RawTapeStore {
                 Self::scan(d.as_mut(), &v, known, eod, &mut cat)?;
                 match cat.volume_mut(&v) {
                     Some(s) => s.files = eod,
-                    None => cat.volumes.push(VolumeState { volume: v.clone(), sequence: seq, files: eod, full: false }),
+                    None => cat.volumes.push(VolumeState { volume: v.clone(), sequence: seq, files: eod, full: false, kad: inner.loaded_kad.clone() }),
                 }
                 cat.save(&self.catalog_path())?;
                 inner.catalog = cat;
@@ -404,7 +469,12 @@ impl RawTapeStore {
                 });
             };
             if inner.catalog.volume_mut(&v).is_none() {
-                inner.catalog.volumes.push(VolumeState { volume: v.clone(), sequence: seq, files: 0, full: false });
+                inner.catalog.volumes.push(VolumeState { volume: v.clone(), sequence: seq, files: 0, full: false, kad: None });
+            }
+            if self.rotated_out(&inner.catalog, &v) {
+                inner.catalog.volume_mut(&v).unwrap().full = true;
+                inner.catalog.save(&self.catalog_path())?;
+                continue;
             }
             let d = self.load(inner, &v)?;
             let mut f = d.position_eod()?;
@@ -855,5 +925,100 @@ mod tests {
         b.lock_wait = std::time::Duration::from_secs(10);
         b.put_object("chain.meta", b"y").unwrap();
         assert_eq!(b.get_object("chain.meta").unwrap().unwrap(), b"y", "the newest record of a standalone key wins");
+    }
+
+    fn tape_keys(pool_key: &str, retired: &[&str]) -> Option<std::sync::Arc<TapeKeys>> {
+        let mut y = String::from("keys:\n");
+        for k in ["k1", "k2"] {
+            y.push_str(&format!("  {k}:\n    ref: env:AO_TEST_{k}\n    retired: {}\n", retired.contains(&k)));
+        }
+        y.push_str(&format!("pools:\n  emu/p1: {pool_key}\n"));
+        let defs = crate::raw::keys::TapeKeyDefs::parse(&y).unwrap();
+        Some(std::sync::Arc::new(TapeKeys::with_resolver(
+            defs,
+            Box::new(|r| match r {
+                "env:AO_TEST_k1" => Ok(vec![1u8; 32]),
+                "env:AO_TEST_k2" => Ok(vec![2u8; 32]),
+                other => Err(format!("{other}?")),
+            }),
+        )))
+    }
+
+    fn open_keyed(tapes: &Path, state: &Path, vols: &[&str], keys: Option<std::sync::Arc<TapeKeys>>) -> RawTapeStore {
+        RawTapeStore::open_with_keys("emu", &lib(tapes, None, vols), "p1", state, "package-meta.msgpack", txn_of(), keys).unwrap()
+    }
+
+    fn clear_cache(state: &Path) {
+        for e in std::fs::read_dir(state.join(CACHE_DIRNAME)).unwrap().flatten() {
+            std::fs::remove_file(e.path()).unwrap();
+        }
+    }
+
+    fn tape_bytes(dir: &Path) -> Vec<u8> {
+        let mut all = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            if e.path().extension().is_some_and(|x| x == "tf") {
+                all.extend(std::fs::read(e.path()).unwrap());
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn an_encrypted_pool_writes_its_kad_and_reads_only_with_the_key() {
+        let (t, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let s = open_keyed(t.path(), st.path(), &["E1", "E2"], tape_keys("k1", &[]));
+        let body = b"PLAINTEXT-PAYLOAD-THAT-MUST-NOT-BE-ON-TAPE".repeat(50);
+        package(&s, 1, &body);
+        assert_eq!(s.catalog().volumes[0].kad.as_deref(), Some("k1"));
+        let raw = tape_bytes(&t.path().join("E1"));
+        assert!(!raw.is_empty());
+        assert!(!raw.windows(17).any(|w| w == b"PLAINTEXT-PAYLOAD"), "the payload is not on tape in clear");
+        assert!(t.path().join("E1/00000000.kad").is_file(), "the label carries the KAD too");
+        clear_cache(st.path());
+        assert_eq!(s.get_object("packages/1/containers/1/c1.pacm.tar").unwrap().unwrap(), body);
+        drop(s);
+        // a host without the keys: refused by name, nothing read
+        clear_cache(st.path());
+        let none = open_keyed(t.path(), st.path(), &["E1", "E2"], None);
+        let e = none.get_object("packages/1/containers/1/c1.pacm.tar").unwrap_err().to_string();
+        assert!(e.contains("encrypted with key k1"), "{e}");
+        drop(none);
+        // the catalog lost: rebuilt from the encrypted tapes with the keys
+        std::fs::remove_file(st.path().join(CATALOG_FILENAME)).unwrap();
+        let r = open_keyed(t.path(), st.path(), &["E1", "E2"], tape_keys("k1", &[]));
+        assert_eq!(r.catalog().volumes[0].kad.as_deref(), Some("k1"));
+        assert_eq!(r.get_object("packages/1/package-meta.msgpack").unwrap().unwrap(), b"meta-1");
+    }
+
+    #[test]
+    fn a_new_pool_key_starts_the_next_cartridge_and_the_old_key_still_reads() {
+        let (t, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let s = open_keyed(t.path(), st.path(), &["E1", "E2"], tape_keys("k1", &[]));
+        package(&s, 1, b"first");
+        drop(s);
+        // rotation: the pool now writes with k2, k1 is retired (reads only)
+        let s = open_keyed(t.path(), st.path(), &["E1", "E2"], tape_keys("k2", &["k1"]));
+        package(&s, 2, b"second");
+        let c = s.catalog();
+        assert_eq!(c.volumes.len(), 2, "{:?}", c.volumes);
+        assert!(c.volumes[0].full, "the k1 cartridge takes no more appends");
+        assert_eq!((c.volumes[0].kad.as_deref(), c.volumes[1].kad.as_deref()), (Some("k1"), Some("k2")));
+        assert_eq!(c.objects["packages/2/package-meta.msgpack"].volume, "E2");
+        clear_cache(st.path());
+        assert_eq!(s.get_object("packages/1/containers/1/c1.pacm.tar").unwrap().unwrap(), b"first");
+        assert_eq!(s.get_object("packages/2/containers/1/c1.pacm.tar").unwrap().unwrap(), b"second");
+    }
+
+    #[test]
+    fn a_clear_pool_stays_clear_with_keys_defined_for_others() {
+        let (t, st) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let defs = crate::raw::keys::TapeKeyDefs::parse("keys:\n  k1:\n    ref: env:AO_TEST_k1\npools:\n  emu/other: k1\n").unwrap();
+        let keys = Some(std::sync::Arc::new(TapeKeys::with_resolver(defs, Box::new(|_| Ok(vec![1u8; 32])))));
+        let s = open_keyed(t.path(), st.path(), &["E1"], keys);
+        package(&s, 1, b"clear-body");
+        assert_eq!(s.catalog().volumes[0].kad, None);
+        assert!(tape_bytes(&t.path().join("E1")).windows(10).any(|w| w == b"clear-body"));
+        assert!(!t.path().join("E1/00000000.kad").exists());
     }
 }

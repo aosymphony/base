@@ -23,6 +23,9 @@
 //!   libraries.yaml`, or the file `$AO_TAPE_LIBRARIES` names): which
 //!   libraries exist, their driver (`emulated` | `st`), drives, changer and
 //!   pools of cartridges. Nothing about a library is hard-coded.
+//! - [`keys`] — LTO HARDWARE ENCRYPTION: the key a pool writes with, the
+//!   KAD on each record, keys read through secret references
+//!   (`$AO_HOME/config/tape/keys.yaml`), rotation and retirement.
 //! - [`store::RawTapeStore`] — the `Storage` impl over a POOL: an object
 //!   key is appended as a record; the records of one transaction (a
 //!   package) become visible together when its COMMIT record — the
@@ -35,6 +38,7 @@
 
 pub mod drive;
 pub mod emulated;
+pub mod keys;
 pub mod library;
 pub mod record;
 pub mod st;
@@ -42,5 +46,6 @@ pub mod store;
 
 pub use drive::{TapeDrive, TapePos};
 pub use emulated::FileTapeDrive;
+pub use keys::{KeyDef, TapeKey, TapeKeyDefs, TapeKeys};
 pub use library::{LibraryDef, LibraryDefs, PoolDef, TapeDriver};
 pub use store::{RawTapeCatalog, RawTapeStore, TxnOf};
