@@ -22,6 +22,10 @@
 //! ([`StorageFactory::with_s3_credentials`], or the parameters
 //! `access_key_ref` / `secret_key_ref`).
 //!
+//! Encryption at rest: `sse=AES256|aws:kms[:<key id>]` asks an S3 store to
+//! encrypt; `encryption_key_ref=<reference>` (any kind) encrypts on the
+//! client before the store sees a byte ([`crate::crypt::EncryptedStorage`]).
+//!
 //! Azure Blob authorises by `sas_ref`, `token_ref` (Entra ID bearer) or
 //! `key_ref` (the account key; default `env:AZURE_STORAGE_KEY`). GCS
 //! authorises by `token_ref`, `credentials_file` (a service account key;
@@ -117,7 +121,10 @@ impl StorageFactory {
                 p.insert("container".to_string(), container.clone());
                 self.azure(&p)
             }
-            Backend::Custom { kind_id, params } => self.custom(kind_id, params),
+            Backend::Custom { kind_id, params } => {
+                let store = self.custom(kind_id, params)?;
+                self.encrypted(store, params)
+            }
             other => Err(StorageError::Backend(format!(
                 "persistence backend {:?} is no object store base builds (base builds: {}); its driver crate builds it",
                 other.kind().id(),
@@ -187,11 +194,24 @@ impl StorageFactory {
         let access = self.secret(p.get("access_key_ref").map(String::as_str).unwrap_or(&self.access_key_ref), "the S3 access key id")?;
         let secret = self.secret(p.get("secret_key_ref").map(String::as_str).unwrap_or(&self.secret_key_ref), "the S3 secret access key")?;
         let config = S3Config { endpoint, region, access_key_id: access, secret_access_key: secret, bucket, path_style, profile: p.get("profile").cloned().unwrap_or_default() };
-        let store = match &self.s3_client {
+        let mut store = match &self.s3_client {
             Some(c) => S3Storage::with_client(config, c.clone()),
             None => S3Storage::new(config)?,
         };
+        if let Some(sse) = p.get("sse").filter(|v| !v.is_empty()) {
+            store = store.with_server_side_encryption(crate::s3::ServerSideEncryption::parse(sse)?);
+        }
         Ok(prefixed(Box::new(store), p))
+    }
+
+    /// `encryption_key_ref` (a 32-byte KEK, hex or base64, by reference) wraps
+    /// the store in client-side envelope encryption; `encryption_key_id`
+    /// names the KEK in each object's header (default `default`).
+    fn encrypted(&self, store: Box<dyn Storage>, p: &BTreeMap<String, String>) -> Result<Box<dyn Storage>, StorageError> {
+        let Some(r) = p.get("encryption_key_ref").filter(|r| !r.is_empty()) else { return Ok(store) };
+        let kek = crate::crypt::parse_kek(&self.secret(r, "the storage encryption key")?)?;
+        let id = p.get("encryption_key_id").cloned().unwrap_or_else(|| "default".into());
+        Ok(Box::new(crate::crypt::EncryptedStorage::new(store, Arc::new(crate::crypt::StaticKeys::new(id, kek)))))
     }
 
     fn azure(&self, p: &BTreeMap<String, String>) -> Result<Box<dyn Storage>, StorageError> {
@@ -282,12 +302,17 @@ pub fn parse_url(url: &str) -> Result<Backend, StorageError> {
         params.insert(pct_decode(k), pct_decode(v));
     }
     match scheme {
-        "mem" | "memory" => Ok(Backend::InMemory),
+        "mem" | "memory" if params.is_empty() => Ok(Backend::InMemory),
+        "mem" | "memory" => Ok(Backend::Custom { kind_id: "in_memory".into(), params }),
         "file" => {
             if !body.starts_with('/') {
                 return Err(StorageError::Backend(format!("file URL needs an absolute path: file:///… (got {u:?})")));
             }
-            Ok(Backend::File { path: PathBuf::from(pct_decode(body)) })
+            if params.is_empty() {
+                return Ok(Backend::File { path: PathBuf::from(pct_decode(body)) });
+            }
+            params.insert("path".into(), pct_decode(body));
+            Ok(Backend::Custom { kind_id: "file".into(), params })
         }
         "s3" => {
             let (bucket, prefix) = body.split_once('/').unwrap_or((body, ""));
@@ -434,6 +459,23 @@ mod tests {
         let e = StorageFactory::new().with_env(env_of(&[])).open(&Backend::AzureBlob { account: "a".into(), container: "c".into() }).err().unwrap().to_string();
         assert!(e.contains("env:AZURE_STORAGE_KEY"), "{e}");
         assert!(f.supports(BackendKind::AzureBlob));
+    }
+
+    #[test]
+    fn encryption_parameters_wrap_the_store() {
+        let root = tmp("enc");
+        let f = StorageFactory::new().with_env(env_of(&[("KEK", &"ab".repeat(32))]));
+        let e = f.open_url(&format!("file://{}?encryption_key_ref=env:KEK", root.display())).unwrap();
+        e.put_object("secret", b"clear words").unwrap();
+        let raw = std::fs::read(root.join("secret")).unwrap();
+        assert!(raw.starts_with(b"AOENC1"));
+        assert_eq!(e.get_object("secret").unwrap().unwrap(), b"clear words");
+        let mut server = mockito::Server::new();
+        let m = server.mock("PUT", "/b/k").match_header("x-amz-server-side-encryption", "AES256").with_status(200).create();
+        let f = f.with_env(env_of(&[("AWS_ACCESS_KEY_ID", "a"), ("AWS_SECRET_ACCESS_KEY", "s")]));
+        f.open_url(&format!("s3://b?endpoint={}&sse=AES256", server.url())).unwrap().put_object("k", b"v").unwrap();
+        m.assert();
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
