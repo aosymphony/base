@@ -1,4 +1,4 @@
-# ao-base — the AO runtime substrate (the floor)
+# base — the AO runtime substrate (the floor)
 
 **Provides the shared runtime plumbing every AO product binary links
 against.** Four small library crates supply the cross-cutting machinery a
@@ -47,9 +47,9 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 | `base-profile` | profile-based config + indirect secret resolution |
 | `base-registry` | vendor/engine/variant registry + capability flags |
 
-The `fndn/` + `walkers/` domain layer lives in **ao-fndn**, the
-migration IR family in **ao-irpr**, and the per-product vocabulary in
-**ao-onto**; the PKMG archive format lives in **ao-pkmg** (the other
+The `fndn/` + `walkers/` domain layer lives in **fndn**, the
+migration IR family in **irpr**, and the per-product vocabulary in
+**onto**; the PKMG archive format lives in **pkmg** (the other
 floor). `ao-base` is purely the runtime substrate.
 
 ## Dependencies / Dependents
