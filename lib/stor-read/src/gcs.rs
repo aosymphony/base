@@ -168,7 +168,7 @@ impl GcsStorage {
             _ => unreachable!("handled above"),
         };
         let resp = ok(resp)?;
-        let v: serde_json::Value = resp.json().map_err(|e| StorageError::Backend(format!("gcs token answer: {e}")))?;
+        let v: serde_json::Value = resp.text().map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).map_err(|e| StorageError::Backend(format!("gcs token answer: {e}")))?;
         let tok = v.get("access_token").and_then(|t| t.as_str()).ok_or_else(|| StorageError::Backend("gcs token answer: no access_token".into()))?.to_string();
         let secs = v.get("expires_in").and_then(|e| e.as_u64()).unwrap_or(3600);
         *cache = Some((tok.clone(), Instant::now() + Duration::from_secs(secs.saturating_sub(60))));
@@ -393,7 +393,7 @@ impl Storage for GcsStorage {
             if !page.is_empty() {
                 q.push(("pageToken", page.clone()));
             }
-            let v: serde_json::Value = ok(self.send("GET", &url, &q, &[], Vec::new(), true)?)?.json().map_err(|e| StorageError::Backend(format!("list {prefix}: {e}")))?;
+            let v: serde_json::Value = ok(self.send("GET", &url, &q, &[], Vec::new(), true)?)?.text().map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())).map_err(|e| StorageError::Backend(format!("list {prefix}: {e}")))?;
             if let Some(items) = v.get("items").and_then(|i| i.as_array()) {
                 out.extend(items.iter().filter_map(|i| i.get("name").and_then(|n| n.as_str()).map(str::to_string)));
             }
