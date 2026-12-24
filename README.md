@@ -6,7 +6,7 @@ product CLI needs — kubectl-style command nesting and structured errors
 (`cli-common`), a uniform configurable persistence layer (`persistence`),
 profile + secret resolution (`profile`), and the vendor/engine/variant
 capability registry (`registry`). This is one of the two AO polyrepo
-floors (the other is `ao-pkmg`). The `aoex` umbrella **executor** that
+floors (the other is `ao-pkgm`). The `aoex` umbrella **executor** that
 fronts the products lives in its own repo, **`ao-aoex`**; `ao-base` is a
 pure library.
 
@@ -49,7 +49,7 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 
 The `fndn/` + `walkers/` domain layer lives in **ao-fndn**, the
 migration IR family in **ao-irpr**, and the per-product vocabulary in
-**ao-onto**; the PKMG archive format lives in **ao-pkmg** (the other
+**ao-onto**; the PKGM archive format lives in **ao-pkgm** (the other
 floor). `ao-base` is purely the runtime substrate.
 
 ## Dependencies / Dependents
@@ -66,7 +66,7 @@ git tag:
   of the AO polyrepo; every crate depends only on sibling `base-*`
   crates and crates.io.
 - **rust-dependents:** the family executor `ao-aoex` (for
-  `base-cli-common`), `ao-pkmg` (the package format, the other floor),
+  `base-cli-common`), `ao-pkgm` (the package format, the other floor),
   and the products that build their CLIs on the substrate — `ao-wfen`,
   `ao-mftr`, `ao-obsv`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`,
   `ao-disc`, `ao-prot`, `ao-migr`.

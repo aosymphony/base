@@ -25,7 +25,7 @@
 //!   stores have no POSIX filesystem flavor; `Generic` is the neutral
 //!   synthetic identifier.
 //! - Large-object multipart upload is out of scope here (this backend
-//!   writes PKMG chain artifacts — metadata + bounded containers — via
+//!   writes PKGM chain artifacts — metadata + bounded containers — via
 //!   single PUT). Multipart lives in `objstor-uploader-s3`.
 
 #![forbid(unsafe_code)]
