@@ -231,7 +231,7 @@ pub struct ProfileDef {
 /// gateway with the different profiles as providers"): every name, alias,
 /// vendor and product, `generic` first. [`S3Profile::named`] resolves its
 /// aliases here, [`profile_list`] lists it with each profile's limits, and
-/// `aoex pkmg s3 profiles` and the GUI's Providers ▸ S3 gateway show it.
+/// `aoex pkgm s3 profiles` and the GUI's Providers ▸ S3 gateway show it.
 pub const PROFILES: &[ProfileDef] = &[
     ProfileDef { name: "generic", aliases: &[], vendor: "any", product: "an S3-compatible endpoint that has not said which it is" },
     ProfileDef { name: "aws", aliases: &["s3", "amazon"], vendor: "Amazon Web Services", product: "Amazon S3" },

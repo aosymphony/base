@@ -117,7 +117,7 @@ fn package_dir(p: PackageId) -> &'static str {
         PackageId::Obsv => "obsv",
         PackageId::Prot => "prot",
         PackageId::Wfen => "wfen",
-        PackageId::Pkmg => "pkmg",
+        PackageId::Pkgm => "pkgm",
         PackageId::Emit => "emit",
         PackageId::Extr => "extr",
         PackageId::Exec => "exec",

@@ -3,8 +3,8 @@
 # (systems→ao-syst, ir→ao-ir, fndn+walkers→ao-fndn, all 2026-05-31;
 #  aoex → ao-aoex 2026-06-06.)
 # Split out of the ao-work monorepo.
-# Pure floor: ZERO cross-repo dependencies (the 2 pkmg-pack-coupled objstor
-# walkers moved to ao-extr). Sits at the bottom alongside ao-pkmg.
+# Pure floor: ZERO cross-repo dependencies (the 2 pkgm-pack-coupled objstor
+# walkers moved to ao-extr). Sits at the bottom alongside ao-pkgm.
 [workspace]
 resolver = "2"
 members = [
@@ -35,7 +35,7 @@ readme       = "README.md"
 
 [workspace.dependencies]
 # THE FLEET PRIMITIVES (op/fndn, open leaf): base-stor-read signs S3 with fndn_prim::sigv4
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.72" }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.74" }
 rmp-serde = "1"
 aes-gcm = "0.10"
 async-trait = "0.1"
