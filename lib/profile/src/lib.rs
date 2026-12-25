@@ -49,8 +49,11 @@
 //! 4. The single profile in the config (if there's exactly one)
 //! 5. Error: "no active profile"
 //!
-//! For per-field overrides, env vars always take precedence over
-//! the profile's values — at the CLI integration point, not here.
+//! Per field, the layers merge in [`layered`]: the profile files
+//! (`profiles.yaml`, then `profiles.d/*.yaml`), the environment
+//! (`AO_API_URL`, `AO_KV_PATH`, `AO_UI_BASE_URL`, `AO_NAMESPACE`), the
+//! caller's flags — each value with its provenance
+//! ([`layered::resolve_layered`]).
 //!
 //! ## Secret resolution
 //!
@@ -76,6 +79,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub mod layered;
+pub use layered::{FlagLayer, LayeredProfile, Provenance};
 
 // ═══════════════════════════════════════════════════════════════════
 // Errors
