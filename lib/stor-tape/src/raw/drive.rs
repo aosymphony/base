@@ -50,6 +50,24 @@ pub trait TapeDrive: Send {
     fn rewind(&mut self) -> io::Result<()> {
         self.position(0)
     }
+
+    /// HARDWARE ENCRYPTION ([`super::keys`]): `Some(key)` — what is written
+    /// from now on is encrypted with it and records carrying its KAD are
+    /// read with it; `None` — written in clear, encrypted records refused.
+    /// A drive without encryption refuses a key.
+    fn set_encryption(&mut self, key: Option<&super::keys::TapeKey>) -> io::Result<()> {
+        match key {
+            None => Ok(()),
+            Some(k) => Err(io::Error::new(io::ErrorKind::Unsupported, format!("this tape drive cannot encrypt (key {})", k.kad()))),
+        }
+    }
+
+    /// The KAD of the record at the current position (stored in clear on
+    /// the tape, readable without the key); `None` for a clear record, at
+    /// the end of data, or on a drive without encryption.
+    fn record_kad(&mut self) -> io::Result<Option<String>> {
+        Ok(None)
+    }
 }
 
 /// Read the current tape file to its filemark, at most `limit` bytes
