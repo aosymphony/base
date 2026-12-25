@@ -93,6 +93,44 @@ pub struct S3Storage {
     /// the largest body this backend sends as ONE PUT; above it the object
     /// is uploaded in parts (see `put_multipart`)
     single_put_max: u64,
+    /// server-side encryption asked of the store on every object write
+    sse: Option<ServerSideEncryption>,
+}
+
+/// SERVER-SIDE ENCRYPTION the store applies at rest (S3 `x-amz-server-side-encryption`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServerSideEncryption {
+    /// SSE-S3: keys the store manages (`AES256`).
+    S3Managed,
+    /// SSE-KMS: a key of the store's KMS (`aws:kms`); `None` = the bucket's default key.
+    Kms { key_id: Option<String> },
+}
+
+impl ServerSideEncryption {
+    /// `AES256` or `aws:kms[:<key id>]` (as a config value names it).
+    pub fn parse(s: &str) -> Result<Self, StorageError> {
+        match s.trim() {
+            "AES256" | "aes256" | "s3" => Ok(Self::S3Managed),
+            "aws:kms" | "kms" => Ok(Self::Kms { key_id: None }),
+            other => match other.strip_prefix("aws:kms:").or_else(|| other.strip_prefix("kms:")) {
+                Some(k) if !k.is_empty() => Ok(Self::Kms { key_id: Some(k.to_string()) }),
+                _ => Err(StorageError::Backend(format!("server-side encryption {other:?}: AES256, aws:kms or aws:kms:<key id>"))),
+            },
+        }
+    }
+
+    fn headers(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::S3Managed => vec![("x-amz-server-side-encryption", "AES256".into())],
+            Self::Kms { key_id } => {
+                let mut h = vec![("x-amz-server-side-encryption", "aws:kms".to_string())];
+                if let Some(k) = key_id {
+                    h.push(("x-amz-server-side-encryption-aws-kms-key-id", k.clone()));
+                }
+                h
+            }
+        }
+    }
 }
 
 /// THE SINGLE-PUT CEILING S3 ITSELF SETS: five gibibytes. A container above
@@ -137,6 +175,7 @@ impl S3Storage {
             profile,
             last_request: Mutex::new(None),
             single_put_max: SINGLE_PUT_MAX,
+            sse: None,
         }
     }
 
@@ -152,6 +191,14 @@ impl S3Storage {
     /// for the tests, which cut parts of a few bytes.
     pub fn with_profile(mut self, profile: base_stor::s3_profile::S3Profile) -> Self {
         self.profile = profile;
+        self
+    }
+
+    /// Ask the store to encrypt every object it writes (SSE-S3 or SSE-KMS):
+    /// the header rides on single PUTs, copies and the creation of a
+    /// multipart upload, never on its parts.
+    pub fn with_server_side_encryption(mut self, sse: ServerSideEncryption) -> Self {
+        self.sse = Some(sse);
         self
     }
 
@@ -271,6 +318,20 @@ impl S3Storage {
         if let Some(wait) = BEFORE_SENDING.get().filter(|_| !body.is_empty()) {
             wait(body.len() as u64);
         }
+        // SSE on an object write: a PUT that is no part, the creation of an upload
+        let writes_object = (method == "PUT" && !query.contains("partNumber=")) || (method == "POST" && query.starts_with("uploads"));
+        let with_sse: Vec<(&str, String)>;
+        let extra = match self.sse.as_ref().filter(|_| writes_object) {
+            Some(sse) => {
+                let mut v: Vec<(&str, String)> = extra.to_vec();
+                for (k, val) in sse.headers() {
+                    v.push((k, val));
+                }
+                with_sse = v;
+                &with_sse[..]
+            }
+            None => extra,
+        };
         let tries = self.profile.retry_tries.max(1);
         let mut attempt = 0u32;
         loop {
@@ -1251,6 +1312,43 @@ mod tests {
         assert_eq!(out, "streamed-bytes");
         assert_eq!(s.stats().bytes_read, 14);
         assert!(s.get_object_reader("none").unwrap().is_none());
+    }
+
+    #[test]
+    fn server_side_encryption_rides_on_object_writes_never_on_parts() {
+        let mut server = Server::new();
+        let single = server
+            .mock("PUT", "/b/one")
+            .match_header("x-amz-server-side-encryption", "aws:kms")
+            .match_header("x-amz-server-side-encryption-aws-kms-key-id", "k-1")
+            .with_status(200)
+            .create();
+        let create = server
+            .mock("POST", "/b/big")
+            .match_query(Matcher::UrlEncoded("uploads".into(), String::new()))
+            .match_header("x-amz-server-side-encryption", "aws:kms")
+            .with_status(200)
+            .with_body("<InitiateMultipartUploadResult><UploadId>u</UploadId></InitiateMultipartUploadResult>")
+            .create();
+        let parts = server
+            .mock("PUT", "/b/big")
+            .match_query(Matcher::UrlEncoded("partNumber".into(), "1".into()))
+            .match_header("x-amz-server-side-encryption", Matcher::Missing)
+            .with_status(200)
+            .with_header("etag", "\"p\"")
+            .create();
+        let _p2 = server.mock("PUT", "/b/big").match_query(Matcher::UrlEncoded("partNumber".into(), "2".into())).match_header("x-amz-server-side-encryption", Matcher::Missing).with_status(200).with_header("etag", "\"q\"").create();
+        let _done = server.mock("POST", "/b/big").match_query(Matcher::UrlEncoded("uploadId".into(), "u".into())).with_status(200).with_body("<CompleteMultipartUploadResult/>").create();
+        let mut p = base_stor::s3_profile::S3Profile::named("rgw");
+        p.multipart_floor = 4;
+        let s = store(&server.url(), "b").with_profile(p).with_single_put_max(4).with_server_side_encryption(ServerSideEncryption::parse("aws:kms:k-1").unwrap());
+        s.put_object("one", b"abc").unwrap();
+        s.put_object("big", b"0123456").unwrap();
+        single.assert();
+        create.assert();
+        parts.assert();
+        assert_eq!(ServerSideEncryption::parse("AES256").unwrap(), ServerSideEncryption::S3Managed);
+        assert!(ServerSideEncryption::parse("rot13").is_err());
     }
 
     /// A COMPLETE THAT FAILS INSIDE A 200 IS A FAILURE: S3 answers the
