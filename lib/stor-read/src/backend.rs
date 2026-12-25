@@ -165,6 +165,30 @@ pub trait Storage: Send + Sync {
         }))
     }
 
+    /// WRITE AN OBJECT FROM A READER — streaming, without the whole object
+    /// in memory where the backend can: POSIX copies into its temp file, S3
+    /// sends parts of the profile's part size (two parts in memory at most).
+    /// `size` is the length when the caller knows it (it sizes the parts).
+    /// The default reads the reader to its end and calls [`Storage::put_object`]
+    /// — correct for every backend, bounded only where a backend overrides it.
+    fn put_object_stream(
+        &self,
+        key: &str,
+        reader: &mut dyn std::io::Read,
+        size: Option<u64>,
+    ) -> Result<StorageStats, StorageError> {
+        let mut buf = Vec::with_capacity(size.unwrap_or(0).min(64 << 20) as usize);
+        reader.read_to_end(&mut buf)?;
+        self.put_object(key, &buf)
+    }
+
+    /// A READER OVER THE OBJECT — streaming; `None` if the object doesn't
+    /// exist. POSIX hands out the open file, S3 the response body. The
+    /// default reads the whole object and hands out a cursor over it.
+    fn get_object_reader(&self, key: &str) -> Result<Option<Box<dyn std::io::Read + Send>>, StorageError> {
+        Ok(self.get_object(key)?.map(|b| Box::new(std::io::Cursor::new(b)) as Box<dyn std::io::Read + Send>))
+    }
+
     /// Check whether an object exists, without fetching its bytes.
     fn head_object(&self, key: &str) -> Result<bool, StorageError>;
 
@@ -255,19 +279,9 @@ impl PosixStorage {
         Ok(self.root.join(key))
     }
 
-    fn bump_stats(&self, f: impl FnOnce(&mut StorageStats)) {
-        if let Ok(mut s) = self.stats.lock() {
-            f(&mut s);
-        }
-    }
-}
-
-impl Storage for PosixStorage {
-    fn root_path(&self) -> Option<&Path> {
-        Some(&self.root)
-    }
-
-    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
+    /// Write `reader` to its end as `key`: into a temp file beside the
+    /// target, then renamed (atomic even on NFS), with the flavor's barriers.
+    fn put_from(&self, key: &str, reader: &mut dyn std::io::Read) -> Result<StorageStats, StorageError> {
         let path = self.key_to_path(key)?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -285,13 +299,27 @@ impl Storage for PosixStorage {
             t
         };
 
+        let data_len: u64;
         {
             let mut file = std::fs::OpenOptions::new()
                 .write(true)
                 .create(true)
                 .truncate(true)
                 .open(&tmp_path)?;
-            file.write_all(data)?;
+            let written = {
+                let mut w = std::io::BufWriter::with_capacity(1 << 20, &mut file);
+                let n = std::io::copy(reader, &mut w);
+                let flushed = w.flush();
+                match (n, flushed) {
+                    (Ok(n), Ok(())) => n,
+                    (Err(e), _) | (_, Err(e)) => {
+                        drop(w);
+                        let _ = std::fs::remove_file(&tmp_path);
+                        return Err(StorageError::Io(e));
+                    }
+                }
+            };
+            data_len = written;
             if self.commit.fsync_file {
                 file.sync_all()?;
                 self.bump_stats(|s| s.fsync_calls += 1);
@@ -317,15 +345,52 @@ impl Storage for PosixStorage {
         }
 
         let stats = StorageStats {
-            bytes_written: data.len() as u64,
+            bytes_written: data_len,
             objects_written: 1,
             ..Default::default()
         };
         self.bump_stats(|s| {
-            s.bytes_written += data.len() as u64;
+            s.bytes_written += data_len;
             s.objects_written += 1;
         });
         Ok(stats)
+    }
+
+    fn bump_stats(&self, f: impl FnOnce(&mut StorageStats)) {
+        if let Ok(mut s) = self.stats.lock() {
+            f(&mut s);
+        }
+    }
+}
+
+impl Storage for PosixStorage {
+    fn root_path(&self) -> Option<&Path> {
+        Some(&self.root)
+    }
+
+    fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
+        self.put_from(key, &mut &data[..])
+    }
+
+    fn put_object_stream(
+        &self,
+        key: &str,
+        reader: &mut dyn std::io::Read,
+        _size: Option<u64>,
+    ) -> Result<StorageStats, StorageError> {
+        self.put_from(key, reader)
+    }
+
+    fn get_object_reader(&self, key: &str) -> Result<Option<Box<dyn std::io::Read + Send>>, StorageError> {
+        let path = self.key_to_path(key)?;
+        match std::fs::File::open(&path) {
+            Ok(f) => {
+                self.bump_stats(|s| s.objects_read += 1);
+                Ok(Some(Box::new(CountingReader { inner: std::io::BufReader::with_capacity(1 << 20, f), stats: self.stats.clone() })))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(StorageError::Io(e)),
+        }
     }
 
     fn get_object(&self, key: &str) -> Result<Option<Vec<u8>>, StorageError> {
@@ -453,6 +518,22 @@ fn walk_dir(
     Ok(())
 }
 
+/// A reader that adds what it reads to a backend's `bytes_read`.
+pub(crate) struct CountingReader<R> {
+    pub(crate) inner: R,
+    pub(crate) stats: Arc<Mutex<StorageStats>>,
+}
+
+impl<R: std::io::Read> std::io::Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        if let Ok(mut s) = self.stats.lock() {
+            s.bytes_read += n as u64;
+        }
+        Ok(n)
+    }
+}
+
 /// Helper used in unit tests to verify the trait works through
 /// dynamic dispatch. Not part of the public API.
 #[doc(hidden)]
@@ -515,6 +596,12 @@ impl Storage for PrefixedStorage {
     }
     fn get_object_range(&self, key: &str, offset: u64, len: u64) -> Result<Option<Vec<u8>>, StorageError> {
         self.inner.get_object_range(&self.full(key), offset, len)
+    }
+    fn put_object_stream(&self, key: &str, reader: &mut dyn std::io::Read, size: Option<u64>) -> Result<StorageStats, StorageError> {
+        self.inner.put_object_stream(&self.full(key), reader, size)
+    }
+    fn get_object_reader(&self, key: &str) -> Result<Option<Box<dyn std::io::Read + Send>>, StorageError> {
+        self.inner.get_object_reader(&self.full(key))
     }
     fn head_object(&self, key: &str) -> Result<bool, StorageError> {
         self.inner.head_object(&self.full(key))
@@ -750,6 +837,66 @@ mod tests {
         let s = PosixStorage::new(&root).unwrap();
         let r = put_via_trait(&s, "key", b"data").unwrap();
         assert_eq!(r.bytes_written, 4);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn streams_write_and_read_without_whole_buffers() {
+        let root = tmp_root("stream");
+        let s = PosixStorage::new(&root).unwrap();
+        // 12 MiB from a reader that never exists as one buffer
+        let st = s.put_object_stream("big/obj", &mut std::io::Read::take(std::io::repeat(0xa5), 12 << 20), None).unwrap();
+        assert_eq!(st.bytes_written, 12 << 20);
+        assert_eq!(std::fs::metadata(root.join("big/obj")).unwrap().len(), 12 << 20);
+        let mut r = s.get_object_reader("big/obj").unwrap().unwrap();
+        let mut buf = [0u8; 4096];
+        let mut total = 0u64;
+        loop {
+            let n = std::io::Read::read(&mut r, &mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            assert!(buf[..n].iter().all(|b| *b == 0xa5));
+            total += n as u64;
+        }
+        assert_eq!(total, 12 << 20);
+        assert_eq!(s.stats().bytes_read, 12 << 20);
+        assert!(s.get_object_reader("nope").unwrap().is_none());
+        // no temp file left behind
+        assert_eq!(s.list_prefix("big").unwrap(), ["big/obj"]);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_failing_reader_leaves_no_object_and_no_temp_file() {
+        struct Broken(u32);
+        impl std::io::Read for Broken {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                if self.0 == 0 {
+                    return Err(std::io::Error::other("source gone"));
+                }
+                self.0 -= 1;
+                b[0] = 1;
+                Ok(1)
+            }
+        }
+        let root = tmp_root("broken");
+        let s = PosixStorage::new(&root).unwrap();
+        assert!(s.put_object_stream("x", &mut Broken(3), None).is_err());
+        assert!(!s.head_object("x").unwrap());
+        assert!(std::fs::read_dir(&root).unwrap().next().is_none(), "temp file removed");
+        cleanup(&root);
+    }
+
+    #[test]
+    fn the_default_stream_methods_serve_every_backend() {
+        let root = tmp_root("prefixed");
+        let p = PrefixedStorage::new(Box::new(PosixStorage::new(&root).unwrap()), "t");
+        p.put_object_stream("a", &mut &b"abc"[..], Some(3)).unwrap();
+        assert!(root.join("t/a").is_file());
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut p.get_object_reader("a").unwrap().unwrap(), &mut out).unwrap();
+        assert_eq!(out, b"abc");
         cleanup(&root);
     }
 

@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod aio;
 pub mod backend;
 pub mod commit;
 pub mod detect;
@@ -24,6 +25,7 @@ pub mod memory;
 pub mod observe;
 pub mod s3;
 
+pub use aio::AsyncStorage;
 pub use backend::{ObjectLock, ObjectVersion, PosixStorage, PrefixedStorage, Storage, StorageError, StorageStats, WormLock, WormMode};
 pub use factory::{parse_url, StorageFactory};
 pub use memory::MemStorage;

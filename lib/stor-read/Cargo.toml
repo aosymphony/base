@@ -32,6 +32,8 @@ url.workspace = true
 reqwest = { workspace = true, default-features = false, features = ["blocking", "rustls-tls"] }
 # spans and events of the observation layer (observe.rs)
 tracing.workspace = true
+# the async front (aio.rs): calls on the blocking pool, streams over bounded channels
+tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
 fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.74", features = ["fixtures"] }

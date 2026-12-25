@@ -24,9 +24,10 @@
 //! - [`Storage::flavor`] returns [`PosixFsFlavor::Generic`] — object
 //!   stores have no POSIX filesystem flavor; `Generic` is the neutral
 //!   synthetic identifier.
-//! - Large-object multipart upload is out of scope here (this backend
-//!   writes PKGM chain artifacts — metadata + bounded containers — via
-//!   single PUT). Multipart lives in `objstor-uploader-s3`.
+//! - Large objects: a body above the single-PUT bound goes in parts;
+//!   [`Storage::put_object_stream`] sends a reader in parts of the
+//!   profile's size (one or two parts in memory), and
+//!   [`Storage::get_object_reader`] hands out the response body.
 
 #![forbid(unsafe_code)]
 
@@ -401,6 +402,21 @@ impl S3Storage {
         data: &[u8],
         extra: &[(&str, String)],
     ) -> Result<StorageStats, StorageError> {
+        let size = self.part_size(data.len() as u64) as usize;
+        self.put_multipart_from(key, &mut &data[..], size, Vec::new(), extra)
+    }
+
+    /// [`Self::put_multipart`] OVER A READER: parts of `size` bytes read one
+    /// at a time (`first` = bytes already read from it), so an object of any
+    /// length moves with one part in memory.
+    fn put_multipart_from(
+        &self,
+        key: &str,
+        reader: &mut dyn std::io::Read,
+        size: usize,
+        first: Vec<u8>,
+        extra: &[(&str, String)],
+    ) -> Result<StorageStats, StorageError> {
         let path = self.object_path(key);
         let empty_hash = hex::encode(Sha256::digest([]));
         let create_q = canonical_query_string(&[("uploads".into(), String::new())]);
@@ -418,10 +434,21 @@ impl S3Storage {
                 StorageError::Backend(format!("create multipart {key}: no UploadId in the answer"))
             })?;
 
+        let mut total = 0u64;
         let run = || -> Result<Vec<(u32, String)>, StorageError> {
-            let size = self.part_size(data.len() as u64) as usize;
             let mut tags = Vec::new();
-            for (i, chunk) in data.chunks(size).enumerate() {
+            let mut pending = first;
+            for i in 0usize.. {
+                let need = size.saturating_sub(pending.len());
+                let mut more = read_full(reader, need).map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?;
+                pending.append(&mut more);
+                if pending.is_empty() && i > 0 {
+                    break;
+                }
+                let chunk = std::mem::take(&mut pending);
+                let last = chunk.len() < size;
+                total += chunk.len() as u64;
+                let chunk = &chunk[..];
                 let n = u32::try_from(i + 1).map_err(|_| {
                     StorageError::Backend(format!("{key}: more parts than a part number holds"))
                 })?;
@@ -442,6 +469,9 @@ impl S3Storage {
                     .unwrap_or_default()
                     .to_string();
                 tags.push((n, etag));
+                if last {
+                    break;
+                }
             }
             Ok(tags)
         };
@@ -483,7 +513,7 @@ impl S3Storage {
                 "complete multipart {key}: {code}"
             )));
         }
-        let n = data.len() as u64;
+        let n = total;
         self.bump_stats(|s| {
             s.bytes_written += n;
             s.objects_written += 1;
@@ -542,6 +572,52 @@ impl Storage for S3Storage {
 
     fn put_object(&self, key: &str, data: &[u8]) -> Result<StorageStats, StorageError> {
         self.put_inner(key, data, &[])
+    }
+
+    /// Streamed: the first part decides — an object that fits in one part
+    /// goes in one PUT, a longer one in parts read one at a time (an unknown
+    /// length is cut in parts of [`STREAM_PART_MIN`] or the profile's floor).
+    fn put_object_stream(
+        &self,
+        key: &str,
+        reader: &mut dyn std::io::Read,
+        size: Option<u64>,
+    ) -> Result<StorageStats, StorageError> {
+        Self::check_key(key)?;
+        let part = match size {
+            Some(n) => self.part_size(n),
+            None => self.part_size(0).max(STREAM_PART_MIN),
+        } as usize;
+        let io = |e: std::io::Error| StorageError::Backend(format!("read {key}: {e}"));
+        let mut first = read_full(reader, part).map_err(io)?;
+        if first.len() < part {
+            return self.put_inner(key, &first, &[]);
+        }
+        let mut second = read_full(reader, part).map_err(io)?;
+        if second.is_empty() {
+            return self.put_inner(key, &first, &[]);
+        }
+        // two parts read: the upload starts with both, the rest follows
+        first.append(&mut second);
+        let (a, b) = first.split_at(part);
+        let (a, b) = (a.to_vec(), b.to_vec());
+        let mut rest = std::io::Read::chain(std::io::Cursor::new(b), reader);
+        self.put_multipart_from(key, &mut rest, part, a, &[])
+    }
+
+    /// Streamed: the response body, read as the caller reads.
+    fn get_object_reader(&self, key: &str) -> Result<Option<Box<dyn std::io::Read + Send>>, StorageError> {
+        Self::check_key(key)?;
+        let resp = self.send_empty("GET", &self.object_path(key), "")?;
+        let status = resp.status().as_u16();
+        if status == 404 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&status) {
+            return Err(http_error(status, resp));
+        }
+        self.bump_stats(|s| s.objects_read += 1);
+        Ok(Some(Box::new(crate::backend::CountingReader { inner: resp, stats: self.stats.clone() })))
     }
 
     fn put_object_worm(
@@ -819,6 +895,17 @@ impl Storage for S3Storage {
 
 // ─── HTTP error mapping ──────────────────────────────────────────
 
+/// The smallest part a stream of unknown length is cut into (8 MiB): with
+/// 10 000 parts an S3 multipart takes 80 GB at this size.
+pub const STREAM_PART_MIN: u64 = 8 << 20;
+
+/// Read up to `n` bytes (fewer only at the end of the reader).
+fn read_full(r: &mut dyn std::io::Read, n: usize) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::with_capacity(n);
+    std::io::Read::read_to_end(&mut std::io::Read::take(r, n as u64), &mut buf)?;
+    Ok(buf)
+}
+
 fn http_error(status: u16, resp: reqwest::blocking::Response) -> StorageError {
     let body = resp.text().unwrap_or_default();
     let snippet: String = body.chars().take(512).collect();
@@ -1089,6 +1176,81 @@ mod tests {
         done.assert();
         assert_eq!(stats.bytes_written, 14, "the whole object, once");
         assert_eq!(stats.objects_written, 1);
+    }
+
+    /// A STREAM LONGER THAN ONE PART GOES UP IN PARTS READ ONE AT A TIME,
+    /// a stream that fits in one part in one PUT — whatever the single-PUT bound.
+    #[test]
+    fn a_stream_goes_up_in_parts_of_the_profiles_size() {
+        let mut server = Server::new();
+        let create = server
+            .mock("POST", "/b/s")
+            .match_query(Matcher::UrlEncoded("uploads".into(), String::new()))
+            .with_status(200)
+            .with_body("<InitiateMultipartUploadResult><UploadId>u-9</UploadId></InitiateMultipartUploadResult>")
+            .create();
+        let mut parts = Vec::new();
+        for (n, body) in [(1, "01234567"), (2, "89abcdef"), (3, "gh")] {
+            parts.push(
+                server
+                    .mock("PUT", "/b/s")
+                    .match_query(Matcher::AllOf(vec![
+                        Matcher::UrlEncoded("partNumber".into(), n.to_string()),
+                        Matcher::UrlEncoded("uploadId".into(), "u-9".into()),
+                    ]))
+                    .match_body(body)
+                    .with_status(200)
+                    .with_header("etag", &format!("\"e{n}\""))
+                    .create(),
+            );
+        }
+        let done = server
+            .mock("POST", "/b/s")
+            .match_query(Matcher::UrlEncoded("uploadId".into(), "u-9".into()))
+            .match_body(Matcher::Regex("<PartNumber>3</PartNumber><ETag>\"e3\"</ETag>".into()))
+            .with_status(200)
+            .with_body("<CompleteMultipartUploadResult/>")
+            .create();
+        let single = server.mock("PUT", "/b/small").match_body("tiny").with_status(200).create();
+
+        let mut p = base_stor::s3_profile::S3Profile::named("rgw");
+        p.multipart_floor = 8;
+        p.max_parts = 10_000;
+        let s = store(&server.url(), "b").with_profile(p);
+        let st = s.put_object_stream("s", &mut &b"0123456789abcdefgh"[..], Some(18)).unwrap();
+        create.assert();
+        for m in &parts {
+            m.assert();
+        }
+        done.assert();
+        assert_eq!(st.bytes_written, 18);
+        s.put_object_stream("small", &mut &b"tiny"[..], None).unwrap();
+        single.assert();
+    }
+
+    #[test]
+    fn an_exact_part_stream_goes_in_one_put() {
+        let mut server = Server::new();
+        let one = server.mock("PUT", "/b/x").match_body("01234567").with_status(200).create();
+        let mut p = base_stor::s3_profile::S3Profile::named("rgw");
+        p.multipart_floor = 8;
+        let s = store(&server.url(), "b").with_profile(p);
+        assert_eq!(s.put_object_stream("x", &mut &b"01234567"[..], Some(8)).unwrap().bytes_written, 8);
+        one.assert();
+    }
+
+    #[test]
+    fn get_object_reader_streams_the_body() {
+        let mut server = Server::new();
+        let _m = server.mock("GET", "/b/k").with_status(200).with_body("streamed-bytes").create();
+        let _n = server.mock("GET", "/b/none").with_status(404).create();
+        let s = store(&server.url(), "b");
+        let mut r = s.get_object_reader("k").unwrap().unwrap();
+        let mut out = String::new();
+        std::io::Read::read_to_string(&mut r, &mut out).unwrap();
+        assert_eq!(out, "streamed-bytes");
+        assert_eq!(s.stats().bytes_read, 14);
+        assert!(s.get_object_reader("none").unwrap().is_none());
     }
 
     /// A COMPLETE THAT FAILS INSIDE A 200 IS A FAILURE: S3 answers the

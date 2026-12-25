@@ -34,11 +34,13 @@ pub enum StorageOp {
     ObjectLock,
     ListVersions,
     DeleteVersion,
+    PutStream,
+    GetStream,
 }
 
 impl StorageOp {
     /// Every operation, in the order metrics list them.
-    pub const ALL: [StorageOp; 11] = [
+    pub const ALL: [StorageOp; 13] = [
         StorageOp::Put,
         StorageOp::PutWorm,
         StorageOp::Get,
@@ -50,6 +52,8 @@ impl StorageOp {
         StorageOp::ObjectLock,
         StorageOp::ListVersions,
         StorageOp::DeleteVersion,
+        StorageOp::PutStream,
+        StorageOp::GetStream,
     ];
 
     /// The label value (`put`, `get_range`, …).
@@ -66,6 +70,8 @@ impl StorageOp {
             StorageOp::ObjectLock => "object_lock",
             StorageOp::ListVersions => "list_versions",
             StorageOp::DeleteVersion => "delete_version",
+            StorageOp::PutStream => "put_stream",
+            StorageOp::GetStream => "get_stream",
         }
     }
 }
@@ -267,6 +273,14 @@ impl Storage for ObservedStorage {
     fn get_object_range(&self, key: &str, offset: u64, len: u64) -> Result<Option<Vec<u8>>, StorageError> {
         self.run(StorageOp::GetRange, key, 0, || self.inner.get_object_range(key, offset, len), |v| v.as_ref().map_or(0, |b| b.len() as u64))
     }
+    fn put_object_stream(&self, key: &str, reader: &mut dyn std::io::Read, size: Option<u64>) -> Result<StorageStats, StorageError> {
+        self.run(StorageOp::PutStream, key, 0, || self.inner.put_object_stream(key, reader, size), |st| st.bytes_written)
+    }
+    /// Recorded when the reader is handed out (latency to the first byte;
+    /// the bytes read later are the backend's `bytes_read`).
+    fn get_object_reader(&self, key: &str) -> Result<Option<Box<dyn std::io::Read + Send>>, StorageError> {
+        self.run(StorageOp::GetStream, key, 0, || self.inner.get_object_reader(key), none)
+    }
     fn head_object(&self, key: &str) -> Result<bool, StorageError> {
         self.run(StorageOp::Head, key, 0, || self.inner.head_object(key), none)
     }
@@ -291,6 +305,7 @@ impl Storage for ObservedStorage {
 mod tests {
     use super::*;
     use crate::backend::PosixStorage;
+    use std::io::Read;
 
     fn observed(label: &str) -> (tempfile_dir::Dir, ObservedStorage, Arc<StorageMetrics>) {
         let d = tempfile_dir::Dir::new(label);
@@ -347,6 +362,18 @@ mod tests {
         assert_eq!(ObservedStorage::label_for(&s), "posix");
         s.put_object("x", b"1").unwrap();
         assert_eq!(s.stats().objects_written, 1);
+    }
+
+    #[test]
+    fn streams_are_observed_with_their_bytes() {
+        let (_d, s, m) = observed("stream");
+        s.put_object_stream("big", &mut std::io::repeat(7).take(3 << 20), None).unwrap();
+        let mut r = s.get_object_reader("big").unwrap().unwrap();
+        let n = std::io::copy(&mut r, &mut std::io::sink()).unwrap();
+        assert_eq!(n, 3 << 20);
+        assert_eq!(m.get("posix", StorageOp::PutStream).bytes, 3 << 20);
+        assert_eq!(m.get("posix", StorageOp::GetStream).calls, 1);
+        assert!(s.get_object_reader("missing").unwrap().is_none());
     }
 
     #[test]
