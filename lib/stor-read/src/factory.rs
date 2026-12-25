@@ -13,7 +13,7 @@
 //! | `gs://bucket/prefix?endpoint=…` (`custom { kind_id: gcs }`) | [`GcsStorage`] |
 //! | `custom { kind_id: s3 \| azure_blob \| gcs \| file \| mem, params }` | as above, every parameter by name |
 //!
-//! A path after the bucket (`s3://bucket/ao/pkmg`) or a `prefix` parameter
+//! A path after the bucket (`s3://bucket/ao/pkgm`) or a `prefix` parameter
 //! wraps the store in a [`PrefixedStorage`].
 //!
 //! S3 credentials are never part of the value: they are references in the
@@ -381,10 +381,10 @@ mod tests {
         assert_eq!(parse_url("mem://").unwrap(), Backend::InMemory);
         assert_eq!(parse_url("/data/ao").unwrap(), Backend::File { path: "/data/ao".into() });
         assert_eq!(parse_url("file:///data/a%20b").unwrap(), Backend::File { path: "/data/a b".into() });
-        let Backend::Custom { kind_id, params } = parse_url("s3://chains/ao/pkmg?endpoint=http://rgw:8080&region=eu&profile=rgw").unwrap() else { panic!() };
+        let Backend::Custom { kind_id, params } = parse_url("s3://chains/ao/pkgm?endpoint=http://rgw:8080&region=eu&profile=rgw").unwrap() else { panic!() };
         assert_eq!(kind_id, "s3");
         assert_eq!(params["bucket"], "chains");
-        assert_eq!(params["prefix"], "ao/pkmg");
+        assert_eq!(params["prefix"], "ao/pkgm");
         assert_eq!(params["endpoint"], "http://rgw:8080");
         assert_eq!(params["profile"], "rgw");
         let Backend::Custom { kind_id, params } = parse_url("azblob://cont/x?account=acct").unwrap() else { panic!() };
@@ -414,12 +414,12 @@ mod tests {
     fn s3_from_url_signs_with_referenced_credentials_and_keeps_the_prefix() {
         let mut server = mockito::Server::new();
         let m = server
-            .mock("PUT", "/chains/ao/pkmg/obj")
+            .mock("PUT", "/chains/ao/pkgm/obj")
             .match_header("authorization", mockito::Matcher::Regex("^AWS4-HMAC-SHA256 Credential=AKIDTEST/".into()))
             .with_status(200)
             .create();
         let f = StorageFactory::new().with_env(env_of(&[("MY_AK", "AKIDTEST"), ("MY_SK", "sk")])).with_s3_credentials("env:MY_AK", "env:MY_SK");
-        let s = f.open_url(&format!("s3://chains/ao/pkmg?endpoint={}&region=eu-central-1", server.url())).unwrap();
+        let s = f.open_url(&format!("s3://chains/ao/pkgm?endpoint={}&region=eu-central-1", server.url())).unwrap();
         s.put_object("obj", b"data").unwrap();
         m.assert();
     }
@@ -493,15 +493,15 @@ mod tests {
         let f = StorageFactory::new();
         let root = tmp("cfg");
         let local = PersistenceConfig { mode: PersistenceMode::Local, backend: None };
-        let s = f.open_config(&local, PackageId::Pkmg, &root).unwrap();
+        let s = f.open_config(&local, PackageId::Pkgm, &root).unwrap();
         assert_eq!(s.root_path(), Some(root.as_path()));
         let mem = PersistenceConfig { mode: PersistenceMode::InMemory, backend: None };
-        assert!(f.open_config(&mem, PackageId::Pkmg, &root).unwrap().root_path().is_none());
+        assert!(f.open_config(&mem, PackageId::Pkgm, &root).unwrap().root_path().is_none());
         let dist = PersistenceConfig { mode: PersistenceMode::Distributed, backend: None };
-        let e = f.open_config(&dist, PackageId::Pkmg, &root).err().unwrap().to_string();
+        let e = f.open_config(&dist, PackageId::Pkgm, &root).err().unwrap().to_string();
         assert!(e.contains("s3"), "{e}");
         let over = PersistenceConfig { mode: PersistenceMode::Distributed, backend: Some(Backend::InMemory) };
-        assert!(f.open_config(&over, PackageId::Pkmg, &root).is_ok());
+        assert!(f.open_config(&over, PackageId::Pkgm, &root).is_ok());
         assert!(f.open_config(&local, PackageId::Emit, &root).is_err(), "emit keeps no state");
         let _ = std::fs::remove_dir_all(root);
     }

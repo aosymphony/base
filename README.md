@@ -11,7 +11,7 @@ locators and S3 dialect profiles (`stor`), filesystem flavors (`stor-ioc`),
 the `Storage` trait with its POSIX, S3, Azure Blob, GCS and in-memory
 backends (`stor-read`), retention (`stor-retention`) and tape
 (`stor-tape`). This is one of the two AO polyrepo floors (the other is
-`ao-pkmg`). The `aoex` umbrella **executor** that fronts the products
+`ao-pkgm`). The `aoex` umbrella **executor** that fronts the products
 lives in its own repo, **`ao-aoex`**; `ao-base` is a pure library.
 
 > **substrate · embedded** · surfaces: **library**
