@@ -17,17 +17,21 @@
 #![forbid(unsafe_code)]
 
 pub mod aio;
+pub mod azure;
 pub mod backend;
 pub mod commit;
 pub mod detect;
 pub mod factory;
+pub mod gcs;
 pub mod memory;
 pub mod observe;
 pub mod s3;
 
 pub use aio::AsyncStorage;
+pub use azure::{AzureAuth, AzureBlobStorage, AzureConfig};
 pub use backend::{ObjectLock, ObjectVersion, PosixStorage, PrefixedStorage, Storage, StorageError, StorageStats, WormLock, WormMode};
 pub use factory::{parse_url, StorageFactory};
+pub use gcs::{GcsAuth, GcsConfig, GcsStorage};
 pub use memory::MemStorage;
 pub use observe::{ObservedStorage, OpRecord, StorageMetrics, StorageObserver, StorageOp};
 pub use s3::object::{ObjectHead, PutOutcome};
