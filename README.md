@@ -49,7 +49,7 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 
 The `fndn/` + `walkers/` domain layer lives in **fndn**, the
 migration IR family in **irpr**, and the per-product vocabulary in
-**onto**; the PKMG archive format lives in **pkmg** (the other
+**onto**; the PKGM archive format lives in **pkgm** (the other
 floor). `ao-base` is purely the runtime substrate.
 
 ## Dependencies / Dependents
