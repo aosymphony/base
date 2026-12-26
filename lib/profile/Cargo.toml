@@ -17,7 +17,7 @@ serde_yaml.workspace = true
 thiserror   = "2"
 tracing.workspace = true
 # AO_HOME as the fleet resolves it (fndn_prim::place)
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.76" }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.77" }
 # kind: keyring — the OS credential store (Linux: kernel keyutils, no D-Bus)
 keyring = { version = "3.6", default-features = false, features = ["linux-native", "apple-native", "windows-native"], optional = true }
 
@@ -27,5 +27,5 @@ default = ["os-keyring"]
 os-keyring = ["dep:keyring"]
 
 [dev-dependencies]
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.76", features = ["fixtures"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.77", features = ["fixtures"] }
 tempfile = "3"
