@@ -4,7 +4,7 @@ translated_from: {source: ../README.md, sha256: 7e21ea1dbfe18b0bc343663b1efc92de
 
 # base — das AO-Laufzeit-Substrat (der Boden)
 
-**Stellt die gemeinsame Laufzeit-Infrastruktur bereit, gegen die jedes AO-Produkt-Binary linkt.** Vier kleine Bibliotheks-Crates liefern die übergreifende Mechanik, die eine Produkt-CLI braucht — Kommando-Verschachtelung im Stil von kubectl und strukturierte Fehler (`cli-common`), eine einheitliche konfigurierbare Persistenzschicht (`persistence`), Auflösung von Profilen und Secrets (`profile`) und die Fähigkeits-Registry für Hersteller/Engine/Variante (`registry`). Dies ist einer der beiden Böden des AO-Polyrepos (der andere ist `ao-pkmg`). Der Dach-**Executor** `aoex`, der vor den Produkten steht, liegt in einem eigenen Repo, **`ao-aoex`**; `ao-base` ist eine reine Bibliothek.
+**Stellt die gemeinsame Laufzeit-Infrastruktur bereit, gegen die jedes AO-Produkt-Binary linkt.** Vier kleine Bibliotheks-Crates liefern die übergreifende Mechanik, die eine Produkt-CLI braucht — Kommando-Verschachtelung im Stil von kubectl und strukturierte Fehler (`cli-common`), eine einheitliche konfigurierbare Persistenzschicht (`persistence`), Auflösung von Profilen und Secrets (`profile`) und die Fähigkeits-Registry für Hersteller/Engine/Variante (`registry`). Dies ist einer der beiden Böden des AO-Polyrepos (der andere ist `ao-pkgm`). Der Dach-**Executor** `aoex`, der vor den Produkten steht, liegt in einem eigenen Repo, **`ao-aoex`**; `ao-base` ist eine reine Bibliothek.
 
 > **Substrat · eingebettet** · Oberflächen: **Bibliothek**
 
@@ -38,7 +38,7 @@ Das Layout folgt [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md) (e
 | `base-profile` | profilbasierte Konfiguration + indirekte Auflösung von Secrets |
 | `base-registry` | Registry für Hersteller/Engine/Variante + Fähigkeits-Flags |
 
-Die Domänenschicht `fndn/` + `walkers/` liegt in **fndn**, die Migrations-IR-Familie in **irpr** und das Vokabular pro Produkt in **onto**; das PKMG-Archivformat liegt in **pkmg** (dem anderen Boden). `ao-base` ist ausschließlich das Laufzeit-Substrat.
+Die Domänenschicht `fndn/` + `walkers/` liegt in **fndn**, die Migrations-IR-Familie in **irpr** und das Vokabular pro Produkt in **onto**; das PKGM-Archivformat liegt in **pkgm** (dem anderen Boden). `ao-base` ist ausschließlich das Laufzeit-Substrat.
 
 ## Abhängigkeiten / Abhängige
 
@@ -47,7 +47,7 @@ Dieses Repo (ein Bibliotheks-Repo — keine Familien-CLI) liegt in zwei Abhängi
 **Der Rust-Graph** — Repos (Familien), die die Crates der anderen per Git-Tag importieren:
 
 - **rust-dependencies:** nichts repoübergreifend — `ao-base` ist ein L0-Boden des AO-Polyrepos; jede Crate hängt nur von benachbarten `base-*`-Crates und von crates.io ab.
-- **rust-dependents:** der Familien-Executor `ao-aoex` (für `base-cli-common`), `ao-pkmg` (das Paketformat, der andere Boden) und die Produkte, die ihre CLIs auf dem Substrat bauen — `ao-wfen`, `ao-mftr`, `ao-obsv`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`, `ao-disc`, `ao-prot`, `ao-migr`.
+- **rust-dependents:** der Familien-Executor `ao-aoex` (für `base-cli-common`), `ao-pkgm` (das Paketformat, der andere Boden) und die Produkte, die ihre CLIs auf dem Substrat bauen — `ao-wfen`, `ao-mftr`, `ao-obsv`, `ao-micv`, `ao-trfm`, `ao-emit`, `ao-extr`, `ao-disc`, `ao-prot`, `ao-migr`.
 
 Nicht Teil des Workflow-Graphen — ein Bibliotheks-Repo ist nur über den Rust-Graphen eingebunden.
 
