@@ -12,9 +12,9 @@ name = "base_stor_read"
 path = "src/lib.rs"
 
 [dependencies]
-fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.77" }
+fndn-source-access = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.78" }
 # the fleet primitives (fndn_prim)
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.77", features = ["sigv4"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.78", features = ["sigv4"] }
 base-stor = { path = "../stor" }
 # the persistence vocabulary the factory turns into backends (factory.rs)
 base-persistence = { path = "../persistence" }
@@ -40,5 +40,5 @@ ring = "0.17"
 tokio = { workspace = true, features = ["rt", "sync"] }
 
 [dev-dependencies]
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.77", features = ["fixtures"] }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.78", features = ["fixtures"] }
 mockito.workspace = true
