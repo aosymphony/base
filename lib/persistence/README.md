@@ -1,30 +1,29 @@
 # persistence
 
-Uniform configurable persistence layer — type vocabulary every AO platform product and utility uses to configure where its persistent state lives.
+The persistence vocabulary: the types with which a program says where its persistent state lives.
 
-This crate is the **skeleton** behind the directive captured in
-[`crates/fndn/docs/persistence.md`](../../../fndn/docs/persistence.md): every product / utility ships a `[persistence]` config block with mode-aware defaults; operators choose a deployment mode (`local`, `in_memory`, `distributed`, `clustered`) and the platform applies the right per-package default backend for that mode.
+The reference for the backends is [`fndn/docs/persistence.md`](../../../fndn/docs/persistence.md). A `[persistence]` configuration block names a deployment mode (`local`, `in_memory`, `distributed`, `clustered`); the crate gives the default backend of a package in that mode, and the operator may name another one.
 
 ## Public API
 
-- `PersistenceMode` — the four canonical deployment modes
-- `PackageId` — the workspace's 14 packages enumerated
-- `BackendKind` — every supported backend kind, parameter-free (16 kinds)
-- `Backend` — full backend value with kind-specific params (paths, URLs, etc.), serde-friendly
-- `PersistenceConfig` — the `[persistence]` config block products consume
-- `default_kind(package, mode) -> Option<BackendKind>` — per-package per-mode defaults factory
+- `PersistenceMode` — the four deployment modes
+- `PackageId` — the 14 packages the defaults table knows
+- `BackendKind` — the backend kinds, without parameters; a kind in this list is a word of the vocabulary, not a promise that a driver exists
+- `Backend` — the backend value with the parameters of its kind (paths, URLs), read and written by serde
+- `PersistenceConfig` — the `[persistence]` block
+- `default_kind(package, mode) -> Option<BackendKind>` — the default per package and mode; `None` for a package without persistent state
+- `paths` — the places of an installation: configuration under `$AO_HOME/config/<package>/`, state under `$AO_DATA/state/<package>/`
+- `factory` — the trait `BackendFactory` a driver implements to build its backend from a `Backend` value, and `NoopFactory` for tests
 
-## What this crate is NOT
+## Who uses it
 
-- Not the actual backend driver code. `Backend::Postgres` here is a config value — the consuming product's wiring uses sqlx (or whatever) to actually connect.
-- Not the path / URL resolver. `BackendKind::File` says "use a file" without specifying which file; consuming products apply XDG resolution / their own conventions.
-- Not the migration layer. Schema migrations / format evolution are per-product concerns.
+- `stor-read` (this repository) implements `BackendFactory` for the storages it opens.
+- `extr` reads its `[persistence]` block with it.
 
-## Pending follow-up arcs
+## What this crate is not
 
-- Per-product wire-up: replace existing ad-hoc config structs with this crate's `PersistenceConfig`.
-- Per-backend driver factories: a `BackendFactory` trait that each driver crate (kv-embedded, kv-tikv, wfen-persist's PostgresBackend, etc.) implements.
-- XDG-aware path-resolution helpers for path-bearing variants.
+- Not a driver: `Backend::Postgres` is a configuration value; the program that uses it opens the connection.
+- Not a migration layer: a change of a schema or a format belongs to the family that owns the data.
 
 ## Tests
 
@@ -32,4 +31,4 @@ This crate is the **skeleton** behind the directive captured in
 cargo test -p persistence
 ```
 
-16 tests cover serde round-trips, the defaults table, mode/backend kind invariants, and TOML config parsing.
+The tests cover the serde round trips, the defaults table, the modes and kinds, the paths, the factory and the reading of a TOML block.
