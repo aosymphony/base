@@ -1,4 +1,4 @@
-# base — the AO runtime substrate (the floor)
+# base — the AO runtime basics (the floor)
 
 **Provides the shared runtime plumbing every AO product binary links
 against.** Eleven library crates supply the cross-cutting machinery a
@@ -14,12 +14,12 @@ backends (`stor-read`), retention (`stor-retention`) and tape
 `ao-pkgm`). The `aoex` umbrella **executor** that fronts the products
 lives in its own repo, **`ao-aoex`**; `ao-base` is a pure library.
 
-> **substrate · embedded** · surfaces: **library**
+> **commons · embedded** · surfaces: **library**
 
 ## Surfaces
 
 - **Library** — depend on the `base-*` crates (and `stor-ioc`), listed
-  in [Layout](#layout). These are the substrate every product CLI and
+  in [Layout](#layout). These are the base every product CLI and
   service builds on. (The `aoex` executor that consumes `base-cli-common`
   lives in [`ao-aoex`](../aoex).)
 
@@ -77,7 +77,7 @@ Layout follows [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md)
 The `fndn/` + `walkers/` domain layer lives in **fndn**, the
 migration IR family in **irpr**, and the per-product vocabulary in
 **onto**; the PKGM archive format lives in **pkgm** (the other
-floor). `ao-base` is purely the runtime substrate.
+floor). `ao-base` is purely the runtime basics.
 
 ## Dependencies / Dependents
 
@@ -95,7 +95,7 @@ git tag:
   depends on sibling `base-*` crates and crates.io.
 - **rust-dependents:** the family executor `ao-aoex` (for
   `base-cli-common`), `ao-pkgm` (the package format, the other floor),
-  and the families that build on the substrate — `wfen`, `mftr`,
+  and the families that build on it — `wfen`, `mftr`,
   `obsv`, `micv`, `trfm`, `emit`, `extr`, `crwl`, `disc`, `prot`,
   `migr`, `pkct`, `pkcm`, `guip`.
 

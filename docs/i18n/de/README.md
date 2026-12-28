@@ -1,16 +1,16 @@
 ---
-translated_from: {source: ../README.md, sha256: 164af3c044e9d5d62d63376cb6f7ab96e57eabd1e88865cfa4629d1e97c07d36, lang: de}
+translated_from: {source: ../README.md, sha256: 1f60e02267de086694d3aa3c40ae679319289cd8c182ee6ce64589054223cad2, lang: de}
 ---
 
-# base — das AO-Laufzeit-Substrat (der Boden)
+# base — die AO-Laufzeit-Grundlagen (der Boden)
 
 **Stellt die gemeinsame Laufzeit-Infrastruktur bereit, gegen die jedes AO-Produkt-Binary linkt.** Elf Bibliotheks-Crates liefern die übergreifende Mechanik, die eine Produkt-CLI braucht: Kommando-Verschachtelung im Stil von kubectl und strukturierte Fehler (`cli-common`), Profile mit geschichteter Konfiguration und indirekten Secrets (`profile`), das Vokabular der Persistenz (`persistence`), die Fähigkeits-Registry für Hersteller/Engine/Variante (`registry`), die Kennungen der Flotte (`ids`), Adressierung nach Inhalt (`content`) und die Speicherschicht — Orte und S3-Dialektprofile (`stor`), Dateisystem-Arten (`stor-ioc`), der Trait `Storage` mit seinen Backends POSIX, S3, Azure Blob, GCS und Arbeitsspeicher (`stor-read`), Aufbewahrung (`stor-retention`) und Band (`stor-tape`). Dies ist einer der beiden Böden des AO-Polyrepos (der andere ist `ao-pkgm`). Der Dach-**Executor** `aoex`, der vor den Produkten steht, liegt in einem eigenen Repo, **`ao-aoex`**; `ao-base` ist eine reine Bibliothek.
 
-> **Substrat · eingebettet** · Oberflächen: **Bibliothek**
+> **Commons · eingebettet** · Oberflächen: **Bibliothek**
 
 ## Oberflächen
 
-- **Bibliothek** — Abhängigkeit von den `base-*`-Crates (und `stor-ioc`), aufgeführt unter [Layout](#layout). Sie sind das Substrat, auf dem jede Produkt-CLI und jeder Dienst aufbaut. (Der Executor `aoex`, der `base-cli-common` nutzt, liegt in [`ao-aoex`](../aoex).)
+- **Bibliothek** — Abhängigkeit von den `base-*`-Crates (und `stor-ioc`), aufgeführt unter [Layout](#layout). Sie sind die Grundlage, auf der jede Produkt-CLI und jeder Dienst aufbaut. (Der Executor `aoex`, der `base-cli-common` nutzt, liegt in [`ao-aoex`](../aoex).)
 
 ## Layout
 
@@ -62,7 +62,7 @@ Das Layout folgt [`../ao/LAYOUT-conventions.md`](../ao/LAYOUT-conventions.md) (e
 | `base-stor-retention` | Aufbewahrungsregeln über dem Speichersubstrat |
 | `base-stor-tape` | Band: LTFS mit einem Wechsler, rohes `st(4)` mit Bibliotheken, Pools und einem Katalog, LTO-Hardwareschlüssel |
 
-Die Domänenschicht `fndn/` + `walkers/` liegt in **fndn**, die Migrations-IR-Familie in **irpr** und das Vokabular pro Produkt in **onto**; das PKGM-Archivformat liegt in **pkgm** (dem anderen Boden). `ao-base` ist ausschließlich das Laufzeit-Substrat.
+Die Domänenschicht `fndn/` + `walkers/` liegt in **fndn**, die Migrations-IR-Familie in **irpr** und das Vokabular pro Produkt in **onto**; das PKGM-Archivformat liegt in **pkgm** (dem anderen Boden). `ao-base` ist ausschließlich die Laufzeit-Grundlage.
 
 ## Abhängigkeiten / Abhängige
 
@@ -71,7 +71,7 @@ Dieses Repo (ein Bibliotheks-Repo — keine Familien-CLI) liegt in zwei Abhängi
 **Der Rust-Graph** — Repos (Familien), die die Crates der anderen per Git-Tag importieren:
 
 - **rust-dependencies:** `fndn`, nur seine offenen Blatt-Crates (`fndn-prim`: Orte, Secret-Referenzen, SigV4; `fndn-source-access`), und `msgh` (`msgh-lib`, die nummerierten Meldungen); sonst hängt jede Crate nur von benachbarten `base-*`-Crates und von crates.io ab.
-- **rust-dependents:** der Familien-Executor `ao-aoex` (für `base-cli-common`), `ao-pkgm` (das Paketformat, der andere Boden) und die Familien, die auf dem Substrat bauen — `wfen`, `mftr`, `obsv`, `micv`, `trfm`, `emit`, `extr`, `crwl`, `disc`, `prot`, `migr`, `pkct`, `pkcm`, `guip`.
+- **rust-dependents:** der Familien-Executor `ao-aoex` (für `base-cli-common`), `ao-pkgm` (das Paketformat, der andere Boden) und die Familien, die darauf bauen — `wfen`, `mftr`, `obsv`, `micv`, `trfm`, `emit`, `extr`, `crwl`, `disc`, `prot`, `migr`, `pkct`, `pkcm`, `guip`.
 
 Nicht Teil des Workflow-Graphen — ein Bibliotheks-Repo ist nur über den Rust-Graphen eingebunden.
 
