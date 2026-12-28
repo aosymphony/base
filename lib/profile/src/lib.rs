@@ -739,10 +739,13 @@ profiles:
     }
 
     fn stub_safe(dir: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
-        let bin = dir.join("aoex-safe");
-        std::fs::write(&bin, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (text, bin) = (dir.join("aoex-safe.text"), dir.join("aoex-safe"));
+        std::fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // the program is written by a child process (`install`), never by this
+        // one: a child another test starts meanwhile holds this process's open
+        // files until its exec, and a program open for writing cannot be
+        // started (ETXTBSY, "Text file busy")
+        assert!(std::process::Command::new("install").args(["-m", "755"]).arg(&text).arg(&bin).status().unwrap().success());
         bin
     }
 
