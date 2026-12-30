@@ -95,7 +95,7 @@ pub struct GcsStorage {
 
 impl GcsStorage {
     pub fn new(cfg: GcsConfig) -> Result<Self, StorageError> {
-        let client = Client::builder().build().map_err(|e| StorageError::Backend(format!("http client build: {e}")))?;
+        let client = crate::web::client()?;
         Self::with_client(cfg, client)
     }
 
@@ -192,6 +192,7 @@ impl GcsStorage {
     fn send_once(&self, method: &str, url: &str, query: &[(&str, String)], headers: &[(&str, String)], body: Vec<u8>) -> Result<Response, StorageError> {
         let qs: Vec<String> = query.iter().map(|(k, v)| format!("{}={}", uri_encode(k, true), uri_encode(v, true))).collect();
         let full = if qs.is_empty() { url.to_string() } else { format!("{url}?{}", qs.join("&")) };
+        let limit = crate::web::limit(body.len());
         let mut req = match method {
             "GET" => self.client.get(&full),
             "POST" => self.client.post(&full).body(body),
@@ -205,7 +206,7 @@ impl GcsStorage {
         for (k, v) in headers {
             req = req.header(*k, v.as_str());
         }
-        req.send().map_err(|e| StorageError::Backend(format!("{method} {url}: {e}")))
+        req.timeout(limit).send().map_err(|e| StorageError::Backend(format!("{method} {url}: {e}")))
     }
 
     fn upload_media(&self, key: &str, data: Vec<u8>) -> Result<(), StorageError> {
@@ -236,7 +237,7 @@ impl GcsStorage {
                 (true, _) => format!("bytes {sent}-{}/{}", sent + n - 1, sent + n),
                 (false, _) => format!("bytes {sent}-{}/*", sent + n - 1),
             };
-            let resp = self.client.put(&session).header("content-range", range).body(chunk);
+            let resp = self.client.put(&session).timeout(crate::web::limit(chunk.len())).header("content-range", range).body(chunk);
             let resp = match self.bearer()? {
                 Some(t) => resp.bearer_auth(t),
                 None => resp,
@@ -252,6 +253,12 @@ impl GcsStorage {
             if st != 308 && !(200..300).contains(&st) {
                 return Err(http_error(st, resp));
             }
+            // the store says how much it kept; the next part starts behind all
+            if let Some(kept) = resp.headers().get("range").and_then(|r| r.to_str().ok()).and_then(|r| r.rsplit_once('-')).and_then(|(_, e)| e.parse::<u64>().ok()) {
+                if kept + 1 != sent {
+                    return Err(StorageError::Backend(format!("gcs upload {key}: the store kept {} of {sent} byte(s)", kept + 1)));
+                }
+            }
         }
     }
 
@@ -264,7 +271,7 @@ impl GcsStorage {
     }
 
     fn read_resp(&self, resp: Response, key: &str) -> Result<Vec<u8>, StorageError> {
-        let b = ok(resp)?.bytes().map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?.to_vec();
+        let b = crate::web::read_body(ok(resp)?).map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?;
         let n = b.len() as u64;
         self.bump(|s| {
             s.bytes_read += n;

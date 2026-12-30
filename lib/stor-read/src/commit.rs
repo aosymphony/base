@@ -12,8 +12,9 @@ pub struct CommitStrategy {
     /// field exists so it can be turned off in unit tests.
     pub fsync_file: bool,
     /// Call `fsync()` on the parent directory after `rename()` to
-    /// the final filename. Required for NFSv3 (loose directory
-    /// semantics) and recommended for any NFS variant.
+    /// the final filename. True for every filesystem: a rename is only
+    /// in memory until its directory is synced, on a local one too — a
+    /// write that was reported as done was gone after a power loss.
     pub fsync_parent_dir: bool,
     /// Use `O_DIRECT` to bypass the kernel page cache. Useful when
     /// writing very large containers to a parallel filesystem where
@@ -25,10 +26,10 @@ pub struct CommitStrategy {
 
 impl CommitStrategy {
     /// Choose the right commit strategy for a given filesystem flavor.
-    pub fn for_flavor(flavor: PosixFsFlavor) -> Self {
+    pub fn for_flavor(_flavor: PosixFsFlavor) -> Self {
         Self {
             fsync_file: true,
-            fsync_parent_dir: flavor.needs_dir_fsync_on_rename(),
+            fsync_parent_dir: true,
             use_o_direct: false,
         }
     }
@@ -71,7 +72,7 @@ mod tests {
     fn generic_flavor_default_commit() {
         let s = CommitStrategy::for_flavor(PosixFsFlavor::Generic);
         assert!(s.fsync_file);
-        assert!(!s.fsync_parent_dir);
+        assert!(s.fsync_parent_dir);
         assert!(!s.use_o_direct);
     }
 
@@ -89,15 +90,15 @@ mod tests {
     }
 
     #[test]
-    fn lustre_doesnt_need_parent_dir_fsync() {
+    fn lustre_needs_parent_dir_fsync() {
         let s = CommitStrategy::for_flavor(PosixFsFlavor::Lustre);
-        assert!(!s.fsync_parent_dir);
+        assert!(s.fsync_parent_dir);
     }
 
     #[test]
-    fn gpfs_doesnt_need_parent_dir_fsync() {
+    fn gpfs_needs_parent_dir_fsync() {
         let s = CommitStrategy::for_flavor(PosixFsFlavor::Gpfs);
-        assert!(!s.fsync_parent_dir);
+        assert!(s.fsync_parent_dir);
     }
 
     #[test]

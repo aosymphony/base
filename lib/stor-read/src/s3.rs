@@ -158,10 +158,7 @@ impl S3Storage {
                 parsed.scheme()
             )));
         }
-        let client = Client::builder()
-            .build()
-            .map_err(|e| StorageError::Backend(format!("http client build: {e}")))?;
-        Ok(Self::with_client(config, client))
+        Ok(Self::with_client(config, crate::web::client()?))
     }
 
     /// Build a backend with an injected client — lets tests point at a
@@ -300,12 +297,7 @@ impl S3Storage {
         *last = Some(std::time::Instant::now());
     }
 
-    /// Sign + send, PACED AND RETRIED under the profile (the scope's P4). A
-    /// transport error and a 429/5xx are met the way the walker meets them:
-    /// `retry_tries` attempts with an exponential backoff from
-    /// `retry_backoff_ms`. Every method this backend uses is idempotent —
-    /// a PUT of the same key with the same body, a DELETE, a read — so a
-    /// retried request cannot write something twice.
+    /// [`Self::send_counted`] without the count.
     fn send(
         &self,
         method: &str,
@@ -315,6 +307,26 @@ impl S3Storage {
         body: Vec<u8>,
         extra: &[(&str, String)],
     ) -> Result<reqwest::blocking::Response, StorageError> {
+        self.send_counted(method, path, query, payload_hash, body, extra).map(|(r, _)| r)
+    }
+
+    /// Sign + send, PACED AND RETRIED under the profile (the scope's P4). A
+    /// transport error and a 429/5xx are met the way the walker meets them:
+    /// `retry_tries` attempts with an exponential backoff from
+    /// `retry_backoff_ms`. Every method this backend uses is idempotent —
+    /// a PUT of the same key with the same body, a DELETE, a read — so a
+    /// retried request cannot write something twice; the completion of an
+    /// upload answers a repeat with 404 ([`Self::complete`] judges it by the
+    /// number of attempts, the second value).
+    fn send_counted(
+        &self,
+        method: &str,
+        path: &str,
+        query: &str,
+        payload_hash: &str,
+        body: Vec<u8>,
+        extra: &[(&str, String)],
+    ) -> Result<(reqwest::blocking::Response, u32), StorageError> {
         if let Some(wait) = BEFORE_SENDING.get().filter(|_| !body.is_empty()) {
             wait(body.len() as u64);
         }
@@ -339,7 +351,7 @@ impl S3Storage {
             self.pace();
             let last = attempt >= tries;
             match self.send_once(method, path, query, payload_hash, body.clone(), extra) {
-                Ok(resp) if last || !worth_retrying(resp.status().as_u16()) => return Ok(resp),
+                Ok(resp) if last || !worth_retrying(resp.status().as_u16()) => return Ok((resp, attempt)),
                 Ok(_) => {}
                 Err(e) if last => return Err(e),
                 Err(_) => {}
@@ -390,6 +402,7 @@ impl S3Storage {
         headers.push(("authorization".into(), auth));
 
         let url = build_url(&self.config.endpoint, path, query);
+        let limit = crate::web::limit(body.len());
         let mut req = match method {
             "GET" => self.client.get(&url),
             "HEAD" => self.client.head(&url),
@@ -405,7 +418,8 @@ impl S3Storage {
                 req = req.header(k.as_str(), v.as_str());
             }
         }
-        req.send()
+        req.timeout(limit)
+            .send()
             .map_err(|e| StorageError::Backend(format!("{method} {url}: {e}")))
     }
 
@@ -452,6 +466,58 @@ impl S3Storage {
         let floor = self.profile.multipart_floor.max(1);
         let parts = u64::from(self.profile.max_parts.max(1));
         floor.max(len.div_ceil(parts))
+    }
+
+    /// COMPLETE AN UPLOAD of `parts` (number, ETag), `size` bytes together.
+    /// The answer of a completion can be lost: the repeat is told that there
+    /// is no such upload, though the object is there. Then the object itself
+    /// is asked ([`Self::is_the_upload`]).
+    fn complete(&self, key: &str, path: &str, upload: &str, parts: &[(u32, String)], size: u64) -> Result<(), StorageError> {
+        let mut xml = String::from("<CompleteMultipartUpload>");
+        for (n, etag) in parts {
+            xml.push_str(&format!("<Part><PartNumber>{n}</PartNumber><ETag>{}</ETag></Part>", etag.replace('&', "&amp;").replace('<', "&lt;")));
+        }
+        xml.push_str("</CompleteMultipartUpload>");
+        let q = canonical_query_string(&[("uploadId".into(), upload.to_string())]);
+        let hash = hex::encode(Sha256::digest(xml.as_bytes()));
+        let (resp, tries) = match self.send_counted("POST", path, &q, &hash, xml.into_bytes(), &[]) {
+            Ok(r) => r,
+            Err(e) => return if self.is_the_upload(key, parts, size, false).unwrap_or(false) { Ok(()) } else { Err(e) },
+        };
+        let status = resp.status().as_u16();
+        if !(200..300).contains(&status) {
+            let e = http_error(status, resp);
+            return if status == 404 && self.is_the_upload(key, parts, size, tries > 1).unwrap_or(false) { Ok(()) } else { Err(e) };
+        }
+        // A COMPLETE THAT FAILED WITH A 200 (S3 answers the completion with a
+        // 200 whose BODY carries the error): the object is not there, and a
+        // reader must not be told it is.
+        let done = resp.text().map_err(|e| StorageError::Backend(format!("complete multipart {key}: {e}")))?;
+        if done.contains("<Error>") {
+            let code = extract_tag(&done, "Code").unwrap_or_else(|| "Error".into());
+            return Err(StorageError::Backend(format!("complete multipart {key}: {code}")));
+        }
+        Ok(())
+    }
+
+    /// Is the object at `key` the one these parts make? Its size and its ETag:
+    /// the MD5 of the parts' MD5s and their number. Where the store's ETags
+    /// are no MD5 (server-side encryption) only the number can be compared:
+    /// enough when an earlier `repeated` completion can have made it, else an
+    /// older object of the same size would pass for the new one.
+    fn is_the_upload(&self, key: &str, parts: &[(u32, String)], size: u64, repeated: bool) -> Result<bool, StorageError> {
+        let Some(h) = self.head_meta(key)? else { return Ok(false) };
+        let etag = h.etag.trim_matches('"').to_ascii_lowercase();
+        if h.size != size {
+            return Ok(false);
+        }
+        let mut md5s = Vec::with_capacity(parts.len() * 16);
+        for (_, t) in parts {
+            md5s.extend(hex::decode(t.trim_matches('"')).unwrap_or_default());
+        }
+        let count = format!("-{}", parts.len());
+        let made = format!("{}{count}", hex::encode(<md5::Md5 as md5::Digest>::digest(&md5s)));
+        Ok(etag == made || (repeated && etag.ends_with(&count)))
     }
 
     /// Upload one object in parts: create, send each part, complete. A failure
@@ -547,32 +613,11 @@ impl S3Storage {
             }
         };
 
-        let mut xml = String::from("<CompleteMultipartUpload>");
-        for (n, etag) in &tags {
-            xml.push_str(&format!(
-                "<Part><PartNumber>{n}</PartNumber><ETag>{}</ETag></Part>",
-                etag.replace('&', "&amp;").replace('<', "&lt;")
-            ));
-        }
-        xml.push_str("</CompleteMultipartUpload>");
-        let q = canonical_query_string(&[("uploadId".into(), upload_id.clone())]);
-        let hash = hex::encode(Sha256::digest(xml.as_bytes()));
-        let resp = self.send("POST", &path, &q, &hash, xml.into_bytes(), &[])?;
-        let status = resp.status().as_u16();
-        if !(200..300).contains(&status) {
-            return Err(http_error(status, resp));
-        }
-        // A COMPLETE THAT FAILED WITH A 200 (S3 answers the completion with a
-        // 200 whose BODY carries the error): the object is not there, and a
-        // reader must not be told it is.
-        let done = resp
-            .text()
-            .map_err(|e| StorageError::Backend(format!("complete multipart {key}: {e}")))?;
-        if done.contains("<Error>") {
-            let code = extract_tag(&done, "Code").unwrap_or_else(|| "Error".into());
-            return Err(StorageError::Backend(format!(
-                "complete multipart {key}: {code}"
-            )));
+        if let Err(e) = self.complete(key, &path, &upload_id, &tags, total) {
+            // its parts cost space until someone removes them
+            let q = canonical_query_string(&[("uploadId".into(), upload_id.clone())]);
+            let _ = self.send("DELETE", &path, &q, &empty_hash, Vec::new(), &[]);
+            return Err(e);
         }
         let n = total;
         self.bump_stats(|s| {
@@ -616,12 +661,12 @@ impl S3Storage {
                 .map_err(|e| StorageError::Backend(format!("read list body: {e}")))?;
             out.extend(extract_objects(&body));
             self.bump_stats(|s| s.objects_read += 1);
-            match (is_truncated(&body), next_continuation_token(&body)) {
-                (true, Some(token)) => continuation = Some(token),
-                _ => break,
+            continuation = next_page(prefix, &body, continuation.as_deref())?;
+            if continuation.is_none() {
+                return Ok(out);
             }
         }
-        Ok(out)
+        Err(StorageError::Backend(format!("the list of {prefix} does not end")))
     }
 
 }
@@ -830,10 +875,7 @@ impl Storage for S3Storage {
         if !(200..300).contains(&status) {
             return Err(http_error(status, resp));
         }
-        let bytes = resp
-            .bytes()
-            .map_err(|e| StorageError::Backend(format!("read body for {key}: {e}")))?
-            .to_vec();
+        let bytes = crate::web::read_body(resp).map_err(|e| StorageError::Backend(format!("read body for {key}: {e}")))?;
         let n = bytes.len() as u64;
         self.bump_stats(|s| {
             s.bytes_read += n;
@@ -869,10 +911,7 @@ impl Storage for S3Storage {
         if !(200..300).contains(&status) {
             return Err(http_error(status, resp));
         }
-        let bytes = resp
-            .bytes()
-            .map_err(|e| StorageError::Backend(format!("read range body for {key}: {e}")))?
-            .to_vec();
+        let bytes = crate::web::read_body(resp).map_err(|e| StorageError::Backend(format!("read range body for {key}: {e}")))?;
         let n = bytes.len() as u64;
         self.bump_stats(|s| {
             s.bytes_read += n;
@@ -937,12 +976,12 @@ impl Storage for S3Storage {
                 out.push(key);
             }
             self.bump_stats(|s| s.objects_read += 1);
-            match (is_truncated(&body), next_continuation_token(&body)) {
-                (true, Some(token)) => continuation = Some(token),
-                _ => break,
+            continuation = next_page(prefix, &body, continuation.as_deref())?;
+            if continuation.is_none() {
+                return Ok(out);
             }
         }
-        Ok(out)
+        Err(StorageError::Backend(format!("the list of {prefix} does not end")))
     }
 
     fn flavor(&self) -> PosixFsFlavor {
@@ -1064,6 +1103,19 @@ fn is_truncated(body: &str) -> bool {
     extract_tag(body, "IsTruncated")
         .map(|v| v.eq_ignore_ascii_case("true"))
         .unwrap_or(false)
+}
+
+/// The token of the page after `body`; `None` = this was the last. A page that
+/// says more follows and does not say where is an error: the part that was
+/// read is not the whole.
+fn next_page(prefix: &str, body: &str, current: Option<&str>) -> Result<Option<String>, StorageError> {
+    if !is_truncated(body) {
+        return Ok(None);
+    }
+    match next_continuation_token(body) {
+        Some(t) if !t.is_empty() && Some(t.as_str()) != current => Ok(Some(t)),
+        _ => Err(StorageError::Backend(format!("the list of {prefix} is cut off: the store says more follows and not where"))),
+    }
 }
 
 fn next_continuation_token(body: &str) -> Option<String> {
@@ -1596,6 +1648,78 @@ mod tests {
         let mut keys = s.list_prefix("p").unwrap();
         keys.sort();
         assert_eq!(keys, vec!["p/1", "p/2"]);
+    }
+
+    /// A slow line: the answer and each piece of the body come later than the
+    /// client's own limit, and the transfer is no error.
+    #[test]
+    fn a_slow_transfer_is_no_failed_one() {
+        use crate::web::tests::slow_store;
+        use std::time::Duration;
+        let impatient = || Client::builder().timeout(Duration::from_millis(200)).build().unwrap();
+        let mut once = base_stor::s3_profile::S3Profile::named("generic");
+        once.retry_tries = 1;
+        let at = |url: String| S3Storage::with_client(cfg(&url, "b"), impatient()).with_profile(once.clone());
+        at(slow_store(Duration::from_millis(500), Duration::ZERO, 0)).put_object("k", b"x").unwrap();
+        let s = at(slow_store(Duration::ZERO, Duration::from_millis(300), 3));
+        assert_eq!(s.get_object("k").unwrap().unwrap(), b"datadatadata");
+    }
+
+    /// MORE FOLLOWS, AND NOT WHERE: a part of the list is not the whole.
+    #[test]
+    fn a_list_cut_off_is_an_error() {
+        for page in ["", "<NextContinuationToken/>", "<NextContinuationToken>T</NextContinuationToken>"] {
+            let mut server = Server::new();
+            let _m = server
+                .mock("GET", "/b")
+                .match_query(Matcher::Any)
+                .with_status(200)
+                .with_body(format!("<ListBucketResult><IsTruncated>true</IsTruncated>{page}<Contents><Key>p/1</Key></Contents></ListBucketResult>"))
+                .create();
+            let s = store(&server.url(), "b");
+            assert!(s.list_prefix("p").unwrap_err().to_string().contains("cut off"), "{page}");
+            assert!(s.list_objects("p").is_err(), "{page}");
+            assert!(s.list_tree("p").is_err(), "{page}");
+        }
+    }
+
+    /// The completion was done and its answer lost: the repeat hears "no such
+    /// upload", the object is there. Not so when the object there is another.
+    #[test]
+    fn a_completion_whose_answer_was_lost_is_done() {
+        // md5("") twice: the parts' ETags as a store without encryption gives them
+        let tag = "d41d8cd98f00b204e9800998ecf8427e";
+        let whole = {
+            use md5::Digest;
+            hex::encode(md5::Md5::digest(hex::decode(tag.repeat(2)).unwrap()))
+        };
+        for (etag, len, lost, fine) in [
+            (format!("\"{whole}-2\""), "14", false, true),
+            ("\"0123-2\"".into(), "14", true, true),
+            ("\"0123-2\"".into(), "14", false, false),
+            ("\"0123-3\"".into(), "14", true, false),
+            (format!("\"{whole}-2\""), "15", true, false),
+        ] {
+            let mut server = Server::new();
+            let id = |n: &str| Matcher::UrlEncoded("uploadId".into(), n.into());
+            let _c = server
+                .mock("POST", "/b/big")
+                .match_query(Matcher::UrlEncoded("uploads".into(), String::new()))
+                .with_body("<InitiateMultipartUploadResult><UploadId>u</UploadId></InitiateMultipartUploadResult>")
+                .create();
+            let _p = server.mock("PUT", "/b/big").match_query(Matcher::Any).with_header("etag", &format!("\"{tag}\"")).create();
+            let _gone = server.mock("POST", "/b/big").match_query(id("u")).with_status(404).with_body("<Error><Code>NoSuchUpload</Code></Error>").create();
+            // (the newest mock that still waits for a call answers first)
+            let _lost = lost.then(|| server.mock("POST", "/b/big").match_query(id("u")).with_status(503).expect(1).create());
+            let _h = server.mock("HEAD", "/b/big").with_header("etag", &etag).with_header("content-length", len).create();
+            let abort = server.mock("DELETE", "/b/big").match_query(id("u")).with_status(204).expect(usize::from(!fine)).create();
+            let mut p = base_stor::s3_profile::S3Profile::named("rgw");
+            (p.multipart_floor, p.retry_tries, p.retry_backoff_ms) = (8, 3, 1);
+            let s = store(&server.url(), "b").with_profile(p).with_single_put_max(10);
+            let r = s.put_object("big", b"0123456789abcd");
+            assert_eq!(r.is_ok(), fine, "{etag} {len} {lost}: {r:?}");
+            abort.assert();
+        }
     }
 
     #[test]

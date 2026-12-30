@@ -152,7 +152,7 @@ impl S3Storage {
             return Err(e);
         }
         let done = done.into_inner().unwrap_or_else(|p| p.into_inner());
-        self.complete_upload(key, &object, &upload, &done)?;
+        self.complete_upload(key, &object, &upload, &done, len)?;
         // what the bucket holds now is the file's length, or it is no copy
         match self.head_meta(key)? {
             // a continued upload keeps the metadata it was created with
@@ -251,26 +251,9 @@ impl S3Storage {
         }
     }
 
-    fn complete_upload(&self, key: &str, object: &str, upload: &str, parts: &BTreeMap<u32, String>) -> Result<(), StorageError> {
-        let mut xml = String::from("<CompleteMultipartUpload>");
-        for (n, etag) in parts {
-            xml.push_str(&format!("<Part><PartNumber>{n}</PartNumber><ETag>{}</ETag></Part>", etag.replace('&', "&amp;").replace('<', "&lt;")));
-        }
-        xml.push_str("</CompleteMultipartUpload>");
-        let q = canonical_query_string(&[("uploadId".into(), upload.to_string())]);
-        let hash = hex::encode(Sha256::digest(xml.as_bytes()));
-        let resp = self.send("POST", object, &q, &hash, xml.into_bytes(), &[])?;
-        let st = resp.status().as_u16();
-        if !(200..300).contains(&st) {
-            return Err(http_error(st, resp));
-        }
-        // S3 answers a completion that failed with a 200 whose body says so
-        let done = resp.text().map_err(|e| StorageError::Backend(format!("complete multipart {key}: {e}")))?;
-        if done.contains("<Error>") {
-            let code = extract_tag(&done, "Code").unwrap_or_else(|| "Error".into());
-            return Err(StorageError::Backend(format!("complete multipart {key}: {code}")));
-        }
-        Ok(())
+    fn complete_upload(&self, key: &str, object: &str, upload: &str, parts: &BTreeMap<u32, String>, size: u64) -> Result<(), StorageError> {
+        let parts: Vec<(u32, String)> = parts.iter().map(|(n, t)| (*n, t.clone())).collect();
+        self.complete(key, object, upload, &parts, size)
     }
 
     /// Give `key` (of `size` bytes) new user metadata without sending its
@@ -311,7 +294,7 @@ impl S3Storage {
             off = end;
             n += 1;
         }
-        self.complete_upload(key, &object, &upload, &parts)
+        self.complete_upload(key, &object, &upload, &parts, size)
     }
 
     /// Size, ETag and user metadata of `key`; `None` = no such object.
@@ -400,9 +383,9 @@ impl S3Storage {
                 }
                 rest = &after[end..];
             }
-            match super::next_continuation_token(&body) {
-                Some(t) if is_truncated(&body) && Some(&t) != token.as_ref() => token = Some(t),
-                _ => return Ok(out),
+            token = super::next_page(prefix, &body, token.as_deref())?;
+            if token.is_none() {
+                return Ok(out);
             }
         }
     }

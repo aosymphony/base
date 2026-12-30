@@ -27,6 +27,7 @@ pub mod gcs;
 pub mod memory;
 pub mod observe;
 pub mod s3;
+mod web;
 
 pub use aio::AsyncStorage;
 pub use azure::{AzureAuth, AzureBlobStorage, AzureConfig};
