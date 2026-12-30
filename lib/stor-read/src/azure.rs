@@ -77,7 +77,7 @@ pub struct AzureBlobStorage {
 
 impl AzureBlobStorage {
     pub fn new(cfg: AzureConfig) -> Result<Self, StorageError> {
-        let client = Client::builder().build().map_err(|e| StorageError::Backend(format!("http client build: {e}")))?;
+        let client = crate::web::client()?;
         Self::with_client(cfg, client)
     }
 
@@ -153,6 +153,7 @@ impl AzureBlobStorage {
             AzureAuth::Bearer(t) => h.push(("authorization".into(), format!("Bearer {t}"))),
             AzureAuth::Sas(_) => {}
         }
+        let limit = crate::web::limit(body.len());
         let mut req = match method {
             "GET" => self.client.get(&url),
             "HEAD" => self.client.head(&url),
@@ -163,7 +164,7 @@ impl AzureBlobStorage {
         for (k, v) in &h {
             req = req.header(k.as_str(), v.as_str());
         }
-        req.send().map_err(|e| StorageError::Backend(format!("{method} {}{path}: {e}", self.base)))
+        req.timeout(limit).send().map_err(|e| StorageError::Backend(format!("{method} {}{path}: {e}", self.base)))
     }
 
     fn put_blob(&self, key: &str, data: Vec<u8>) -> Result<(), StorageError> {
@@ -295,7 +296,7 @@ impl Storage for AzureBlobStorage {
         if resp.status().as_u16() == 404 {
             return Ok(None);
         }
-        let b = ok(resp)?.bytes().map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?.to_vec();
+        let b = crate::web::read_body(ok(resp)?).map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?;
         let n = b.len() as u64;
         self.bump(|s| {
             s.bytes_read += n;
@@ -316,7 +317,7 @@ impl Storage for AzureBlobStorage {
             416 => return Ok(Some(Vec::new())),
             _ => {}
         }
-        let b = ok(resp)?.bytes().map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?.to_vec();
+        let b = crate::web::read_body(ok(resp)?).map_err(|e| StorageError::Backend(format!("read {key}: {e}")))?;
         let n = b.len() as u64;
         self.bump(|s| {
             s.bytes_read += n;

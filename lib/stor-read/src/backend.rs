@@ -288,24 +288,12 @@ impl PosixStorage {
         }
 
         // Write to a temp file in the same directory, then rename.
-        // This gives atomicity even on NFS.
-        let tmp_path = {
-            let mut t = path.clone();
-            let stem = t
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "tmp".into());
-            t.set_file_name(format!(".{}.tmp", stem));
-            t
-        };
+        // This gives atomicity even on NFS. The name is this write's own: two
+        // writers of one key at the same time mixed their bytes in one file.
+        let (tmp_path, mut file) = new_temp(&path)?;
 
         let data_len: u64;
         {
-            let mut file = std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(true)
-                .open(&tmp_path)?;
             let written = {
                 let mut w = std::io::BufWriter::with_capacity(1 << 20, &mut file);
                 let n = std::io::copy(reader, &mut w);
@@ -321,14 +309,21 @@ impl PosixStorage {
             };
             data_len = written;
             if self.commit.fsync_file {
-                file.sync_all()?;
+                if let Err(e) = file.sync_all() {
+                    let _ = std::fs::remove_file(&tmp_path);
+                    return Err(StorageError::Io(e));
+                }
                 self.bump_stats(|s| s.fsync_calls += 1);
             }
         }
 
-        std::fs::rename(&tmp_path, &path)?;
+        drop(file);
+        if let Err(e) = std::fs::rename(&tmp_path, &path) {
+            let _ = std::fs::remove_file(&tmp_path);
+            return Err(StorageError::Io(e));
+        }
 
-        // Parent-directory fsync for NFS — open the parent dir and
+        // Parent-directory fsync: the rename itself reaches the disk — open the parent dir and
         // fsync its file descriptor. Std doesn't have a portable
         // wrapper for this; we use File::open + sync_all which works
         // on Linux because the kernel treats fsync(dir_fd) correctly.
@@ -441,7 +436,9 @@ impl Storage for PosixStorage {
 
     fn head_object(&self, key: &str) -> Result<bool, StorageError> {
         let path = self.key_to_path(key)?;
-        Ok(path.exists())
+        // a directory that may not be read or a mount that is gone is an
+        // error, not an absent object
+        Ok(stat(&path)?.is_some())
     }
 
     fn delete_object(&self, key: &str) -> Result<(), StorageError> {
@@ -464,7 +461,7 @@ impl Storage for PosixStorage {
         let mut out = Vec::new();
         // Walk the directory tree below prefix_path and collect
         // relative paths from self.root.
-        if !prefix_path.exists() {
+        if stat(&prefix_path)?.is_none() {
             return Ok(out);
         }
         walk_dir(&prefix_path, &self.root, &mut out)?;
@@ -480,19 +477,51 @@ impl Storage for PosixStorage {
     }
 }
 
+/// What is at `path`; `None` = nothing. Another error is the caller's.
+fn stat(path: &Path) -> std::io::Result<Option<std::fs::Metadata>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    match std::fs::metadata(path) {
+        Ok(m) => Ok(Some(m)),
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A new file beside `path` for one write: `.<name>.<unique>.tmp` (listings
+/// leave such names out).
+fn new_temp(path: &Path) -> std::io::Result<(PathBuf, std::fs::File)> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // a name is at most 255 bytes: the front of a long one is enough here
+    let name: String = path.file_name().map(|n| n.to_string_lossy().chars().take(48).collect()).unwrap_or_else(|| "tmp".into());
+    loop {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // the clock tells the nodes of a shared store apart, the number the threads
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let tmp = path.with_file_name(format!(".{name}.{}-{n}-{t:x}.tmp", std::process::id()));
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) {
+            Ok(f) => return Ok((tmp, f)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 fn walk_dir(
     dir: &Path,
     root: &Path,
     out: &mut Vec<String>,
 ) -> Result<(), StorageError> {
-    if !dir.is_dir() {
+    match stat(dir)? {
+        Some(m) if m.is_dir() => {}
         // It might be a single file matching the prefix
-        if dir.is_file() {
+        Some(m) if m.is_file() => {
             if let Ok(rel) = dir.strip_prefix(root) {
                 out.push(rel.to_string_lossy().into_owned());
             }
+            return Ok(());
         }
-        return Ok(());
+        // (removed while the tree is walked, or no file)
+        _ => return Ok(()),
     }
     let entries = std::fs::read_dir(dir)?;
     for entry in entries {
@@ -507,13 +536,7 @@ fn walk_dir(
         {
             continue;
         }
-        if path.is_dir() {
-            walk_dir(&path, root, out)?;
-        } else if path.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
-                out.push(rel.to_string_lossy().into_owned());
-            }
-        }
+        walk_dir(&path, root, out)?;
     }
     Ok(())
 }
@@ -786,6 +809,65 @@ mod tests {
         cleanup(&root);
     }
 
+    /// TWO WRITERS OF ONE KEY: the object is one of the two, whole; no write
+    /// fails and no temporary file stays.
+    #[test]
+    fn writers_of_one_key_do_not_mix() {
+        let root = tmp_root("two-writers");
+        let s = PosixStorage::new(&root).unwrap();
+        // both writers are in the middle of their file at the same time
+        struct Meet<'a>(u8, usize, &'a std::sync::Barrier);
+        impl std::io::Read for Meet<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.1 == 0 {
+                    return Ok(0);
+                }
+                self.2.wait();
+                self.1 -= 1;
+                let n = buf.len().min(4096);
+                buf[..n].fill(self.0);
+                Ok(n)
+            }
+        }
+        let b = std::sync::Barrier::new(2);
+        std::thread::scope(|t| {
+            for c in [b'a', b'b'] {
+                let (s, b) = (&s, &b);
+                t.spawn(move || s.put_object_stream("dir/k", &mut Meet(c, 40, b), None).unwrap());
+            }
+        });
+        let got = s.get_object("dir/k").unwrap().unwrap();
+        assert!(!got.is_empty() && got.iter().all(|c| *c == got[0]), "the bytes of both");
+        assert_eq!(std::fs::read_dir(root.join("dir")).unwrap().count(), 1, "a temporary file stayed");
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_rename_is_synced_on_a_local_file_system_too() {
+        let root = tmp_root("dir-sync");
+        let s = PosixStorage::with_flavor(root.clone(), PosixFsFlavor::Generic);
+        s.put_object("a/k", b"x").unwrap();
+        assert_eq!(s.stats().fsync_calls, 2, "the file and its directory");
+        cleanup(&root);
+    }
+
+    /// What cannot be looked at is an error, never "not there".
+    #[test]
+    fn a_place_that_cannot_be_read_is_no_absent_object() {
+        let root = tmp_root("unreadable");
+        let s = PosixStorage::new(&root).unwrap();
+        s.put_object("d/k", b"x").unwrap();
+        // a link that leads to itself: an error for root as well
+        std::os::unix::fs::symlink("loop", root.join("loop")).unwrap();
+        assert!(s.head_object("loop/k").is_err());
+        assert!(s.list_prefix("loop").is_err());
+        std::fs::remove_file(root.join("loop")).unwrap();
+        assert!(!s.head_object("d/none").unwrap());
+        assert!(!s.head_object("d/k/below-a-file").unwrap());
+        assert!(s.list_prefix("none").unwrap().is_empty());
+        cleanup(&root);
+    }
+
     #[test]
     fn explicit_flavor_for_nfs3() {
         let root = tmp_root("nfs3");
@@ -811,8 +893,8 @@ mod tests {
         let root = tmp_root("lustre");
         let s = PosixStorage::with_flavor(root.clone(), PosixFsFlavor::Lustre);
         assert_eq!(s.detected_flavor(), PosixFsFlavor::Lustre);
-        // Lustre doesn't need parent-dir fsync
-        assert!(!s.commit_strategy().fsync_parent_dir);
+        // a rename is durable with its directory, here too
+        assert!(s.commit_strategy().fsync_parent_dir);
         cleanup(&root);
     }
 
