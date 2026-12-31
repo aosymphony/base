@@ -106,9 +106,7 @@ impl RawTapeCatalog {
     }
 
     fn save(&self, path: &Path) -> io::Result<()> {
-        let tmp = path.with_extension("json.tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self).map_err(io::Error::other)?)?;
-        std::fs::rename(&tmp, path)
+        fndn_prim::durable::atomic_write(path, &serde_json::to_vec_pretty(self).map_err(io::Error::other)?, 0o666)
     }
 
     fn volume_mut(&mut self, v: &str) -> Option<&mut VolumeState> {
@@ -740,6 +738,16 @@ impl Storage for RawTapeStore {
 mod tests {
     use super::*;
     use crate::raw::library::{LibraryDef, PoolDef, TapeDriver};
+
+    #[test]
+    fn what_is_kept_is_on_the_disk_before_it_has_its_name() {
+        let d = std::env::temp_dir().join(format!("ao-base-store-durable-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let before = fndn_prim::durable::written_here();
+        RawTapeCatalog::default().save(&d.join("f.json")).unwrap();
+        assert!(fndn_prim::durable::written_here() > before, "not written through fndn_prim::durable");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn lib(dir: &Path, capacity: Option<&str>, volumes: &[&str]) -> LibraryDef {
         LibraryDef {

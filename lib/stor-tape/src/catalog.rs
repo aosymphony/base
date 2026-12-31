@@ -101,9 +101,7 @@ impl TapeCatalog {
             path: path.display().to_string(),
             msg: format!("serialize: {e}"),
         })?;
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, &json)?;
-        fs::rename(&tmp, path)?;
+        fndn_prim::durable::atomic_write(path, json.as_ref(), 0o666)?;
         Ok(())
     }
 
