@@ -1708,9 +1708,9 @@ mod tests {
                 .with_body("<InitiateMultipartUploadResult><UploadId>u</UploadId></InitiateMultipartUploadResult>")
                 .create();
             let _p = server.mock("PUT", "/b/big").match_query(Matcher::Any).with_header("etag", &format!("\"{tag}\"")).create();
-            let _gone = server.mock("POST", "/b/big").match_query(id("u")).with_status(404).with_body("<Error><Code>NoSuchUpload</Code></Error>").create();
-            // (the newest mock that still waits for a call answers first)
+            // (of the mocks that still wait for a call the oldest answers)
             let _lost = lost.then(|| server.mock("POST", "/b/big").match_query(id("u")).with_status(503).expect(1).create());
+            let _gone = server.mock("POST", "/b/big").match_query(id("u")).with_status(404).with_body("<Error><Code>NoSuchUpload</Code></Error>").create();
             let _h = server.mock("HEAD", "/b/big").with_header("etag", &etag).with_header("content-length", len).create();
             let abort = server.mock("DELETE", "/b/big").match_query(id("u")).with_status(204).expect(usize::from(!fine)).create();
             let mut p = base_stor::s3_profile::S3Profile::named("rgw");
