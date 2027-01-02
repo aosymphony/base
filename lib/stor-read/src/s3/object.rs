@@ -32,6 +32,23 @@ pub const KEY_MAX: usize = 1024;
 /// Parts of one file sent at the same time.
 const PART_WORKERS: usize = 4;
 
+/// THE SYSTEM HEADERS of an object that are its own and move with it: what it
+/// is, how it is to be served, and what keeps it from being deleted.
+pub const SYSTEM_HEADERS: [&str; 9] = [
+    "content-type",
+    "cache-control",
+    "content-disposition",
+    "content-encoding",
+    "content-language",
+    "expires",
+    "x-amz-object-lock-mode",
+    "x-amz-object-lock-retain-until-date",
+    "x-amz-object-lock-legal-hold",
+];
+
+/// The content types a store gives an object nobody gave one.
+const NO_CONTENT_TYPE: [&str; 2] = ["binary/octet-stream", "application/octet-stream"];
+
 /// What a HEAD says of an object.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ObjectHead {
@@ -39,6 +56,8 @@ pub struct ObjectHead {
     pub etag: String,
     /// user metadata, the names without `x-amz-meta-`, lower case
     pub meta: BTreeMap<String, String>,
+    /// [`SYSTEM_HEADERS`] the object has
+    pub system: BTreeMap<String, String>,
 }
 
 /// What an upload sent.
@@ -56,6 +75,19 @@ fn headers(meta: &[(String, String)]) -> Vec<(String, String)> {
     meta.iter().map(|(k, v)| (format!("{META}{k}"), v.clone())).collect()
 }
 
+/// `x-amz-tagging` of `tags`, as a PUT takes them.
+pub fn tagging_header(tags: &[(String, String)]) -> String {
+    canonical_query_string(tags)
+}
+
+/// A store takes an object lock only with the body's MD5.
+fn with_md5(h: &mut Vec<(String, String)>, body: &[u8]) {
+    use base64::Engine as _;
+    if h.iter().any(|(k, _)| k.starts_with("x-amz-object-lock-")) {
+        h.push(("content-md5".into(), base64::engine::general_purpose::STANDARD.encode(Md5::digest(body))));
+    }
+}
+
 fn borrowed(h: &[(String, String)]) -> Vec<(&str, String)> {
     h.iter().map(|(k, v)| (k.as_str(), v.clone())).collect()
 }
@@ -67,7 +99,15 @@ fn io(what: &str, path: &Path, e: std::io::Error) -> StorageError {
 impl S3Storage {
     /// Write `data` as `key` with its user metadata, in one PUT.
     pub fn put_with_meta(&self, key: &str, data: &[u8], meta: &[(String, String)]) -> Result<PutOutcome, StorageError> {
-        let h = headers(meta);
+        self.put_with(key, data, meta, &[])
+    }
+
+    /// [`Self::put_with_meta`] with headers of the object's own (`content-type`,
+    /// `x-amz-tagging`, object lock), the names as the request takes them.
+    pub fn put_with(&self, key: &str, data: &[u8], meta: &[(String, String)], own: &[(String, String)]) -> Result<PutOutcome, StorageError> {
+        let mut h = headers(meta);
+        h.extend_from_slice(own);
+        with_md5(&mut h, data);
         let st = self.put_inner(key, data, &borrowed(&h))?;
         Ok(PutOutcome { bytes_sent: st.bytes_written, ..Default::default() })
     }
@@ -77,12 +117,17 @@ impl S3Storage {
     /// earlier upload of the key that broke off is continued. A failure
     /// leaves the parts already sent for the next attempt.
     pub fn put_file_with_meta(&self, key: &str, path: &Path, meta: &[(String, String)]) -> Result<PutOutcome, StorageError> {
+        self.put_file_with(key, path, meta, &[])
+    }
+
+    /// [`Self::put_file_with_meta`] with headers of the object's own.
+    pub fn put_file_with(&self, key: &str, path: &Path, meta: &[(String, String)], own: &[(String, String)]) -> Result<PutOutcome, StorageError> {
         Self::check_key(key)?;
         let len = std::fs::metadata(path).map_err(|e| io("stat", path, e))?.len();
         let size = self.part_size(len);
         if len <= size {
             let data = std::fs::read(path).map_err(|e| io("read", path, e))?;
-            return self.put_with_meta(key, &data, meta);
+            return self.put_with(key, &data, meta, own);
         }
         let object = self.object_path(key);
         let (upload, kept) = match self.open_upload(key)? {
@@ -90,7 +135,7 @@ impl S3Storage {
                 let parts = self.parts_of(&object, &id)?;
                 (id, parts)
             }
-            None => (self.create_upload(key, &object, meta)?, BTreeMap::new()),
+            None => (self.create_upload(key, &object, meta, own)?, BTreeMap::new()),
         };
         let count = len.div_ceil(size) as usize;
         let next = AtomicUsize::new(0);
@@ -117,7 +162,12 @@ impl S3Storage {
                         }
                         let q = canonical_query_string(&[("partNumber".into(), n.to_string()), ("uploadId".into(), upload.clone())]);
                         let hash = hex::encode(Sha256::digest(&buf));
-                        let resp = self.send("PUT", &object, &q, &hash, buf, &[])?;
+                        let mut md5 = Vec::new();
+                        if own.iter().any(|(k, _)| k.starts_with("x-amz-object-lock-")) {
+                            use base64::Engine as _;
+                            md5.push(("content-md5", base64::engine::general_purpose::STANDARD.encode(Md5::digest(&buf))));
+                        }
+                        let resp = self.send("PUT", &object, &q, &hash, buf, &md5)?;
                         let st = resp.status().as_u16();
                         if !(200..300).contains(&st) {
                             return Err(http_error(st, resp));
@@ -157,8 +207,8 @@ impl S3Storage {
         match self.head_meta(key)? {
             // a continued upload keeps the metadata it was created with
             Some(h) if h.size == len => {
-                if meta.iter().any(|(k, v)| h.meta.get(&k.to_ascii_lowercase()) != Some(v)) {
-                    self.set_meta(key, len, meta)?;
+                if meta.iter().any(|(k, v)| h.meta.get(&k.to_ascii_lowercase()) != Some(v)) || own.iter().any(|(k, v)| SYSTEM_HEADERS.contains(&k.as_str()) && h.system.get(k) != Some(v)) {
+                    self.set_headers(key, len, meta, own)?;
                 }
             }
             Some(h) => return Err(StorageError::Backend(format!("{key}: {} byte(s) in the bucket, {len} sent", h.size))),
@@ -175,8 +225,9 @@ impl S3Storage {
         })
     }
 
-    fn create_upload(&self, key: &str, object: &str, meta: &[(String, String)]) -> Result<String, StorageError> {
-        let h = headers(meta);
+    fn create_upload(&self, key: &str, object: &str, meta: &[(String, String)], own: &[(String, String)]) -> Result<String, StorageError> {
+        let mut h = headers(meta);
+        h.extend_from_slice(own);
         let q = canonical_query_string(&[("uploads".into(), String::new())]);
         let resp = self.send("POST", object, &q, &hex::encode(Sha256::digest([])), Vec::new(), &borrowed(&h))?;
         let st = resp.status().as_u16();
@@ -259,6 +310,12 @@ impl S3Storage {
     /// Give `key` (of `size` bytes) new user metadata without sending its
     /// content again: the object copied onto itself inside the store.
     pub fn set_meta(&self, key: &str, size: u64, meta: &[(String, String)]) -> Result<(), StorageError> {
+        self.set_headers(key, size, meta, &[])
+    }
+
+    /// [`Self::set_meta`] with headers of the object's own. Without an
+    /// `x-amz-tagging` the object keeps its tags.
+    pub fn set_headers(&self, key: &str, size: u64, meta: &[(String, String)], own: &[(String, String)]) -> Result<(), StorageError> {
         Self::check_key(key)?;
         let object = self.object_path(key);
         let empty = hex::encode(Sha256::digest([]));
@@ -278,11 +335,15 @@ impl S3Storage {
             let mut h = headers(meta);
             h.push(("x-amz-copy-source".into(), source));
             h.push(("x-amz-metadata-directive".into(), "REPLACE".into()));
+            if own.iter().any(|(k, _)| k == "x-amz-tagging") {
+                h.push(("x-amz-tagging-directive".into(), "REPLACE".into()));
+            }
+            h.extend_from_slice(own);
             answer(self.send("PUT", &object, "", &empty, Vec::new(), &borrowed(&h))?)?;
             return Ok(());
         }
         // above what one copy takes: copied in parts
-        let upload = self.create_upload(key, &object, meta)?;
+        let upload = self.create_upload(key, &object, meta, own)?;
         let mut parts = BTreeMap::new();
         let (mut off, mut n) = (0u64, 1u32);
         while off < size {
@@ -317,7 +378,76 @@ impl S3Storage {
                 .iter()
                 .filter_map(|(k, v)| Some((k.as_str().strip_prefix(META)?.to_string(), v.to_str().ok()?.to_string())))
                 .collect(),
+            system: SYSTEM_HEADERS
+                .iter()
+                .filter_map(|k| Some((k.to_string(), text(k)?)))
+                .filter(|(k, v)| !v.is_empty() && !(k == "content-type" && NO_CONTENT_TYPE.contains(&v.as_str())))
+                .collect(),
         }))
+    }
+
+    /// The tags of `key`, by name; `None` = the store keeps no tags.
+    pub fn get_tags(&self, key: &str) -> Result<Option<Vec<(String, String)>>, StorageError> {
+        Self::check_key(key)?;
+        let q = canonical_query_string(&[("tagging".into(), String::new())]);
+        let resp = self.send_empty("GET", &self.object_path(key), &q)?;
+        let st = resp.status().as_u16();
+        if st == 501 || st == 405 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&st) {
+            return Err(http_error(st, resp));
+        }
+        let body = resp.text().map_err(|e| StorageError::Backend(format!("tags of {key}: {e}")))?;
+        let mut tags: Vec<(String, String)> = body
+            .split("<Tag>")
+            .skip(1)
+            .filter_map(|t| Some((xml_unescape(&extract_tag(t, "Key")?), xml_unescape(&extract_tag(t, "Value").unwrap_or_default()))))
+            .collect();
+        tags.sort();
+        Ok(Some(tags))
+    }
+
+    /// How many OLDER versions each key under `prefix` has (keys with none are
+    /// left out); `None` = the store keeps no versions.
+    pub fn older_versions(&self, prefix: &str) -> Result<Option<BTreeMap<String, u64>>, StorageError> {
+        let mut out = BTreeMap::new();
+        let mut at: Vec<(String, String)> = Vec::new();
+        loop {
+            let mut params: Vec<(String, String)> = vec![("encoding-type".into(), "url".into()), ("prefix".into(), prefix.to_string()), ("versions".into(), String::new())];
+            params.extend(at.clone());
+            let resp = self.send_empty("GET", &self.bucket_path(), &canonical_query_string(&params))?;
+            let st = resp.status().as_u16();
+            if st == 501 || st == 405 {
+                return Ok(None);
+            }
+            if !(200..300).contains(&st) {
+                return Err(http_error(st, resp));
+            }
+            let body = resp.text().map_err(|e| StorageError::Backend(format!("list versions of {prefix}: {e}")))?;
+            let encoded = extract_tag(&body, "EncodingType").is_some_and(|e| e.trim().eq_ignore_ascii_case("url"));
+            let decode = |k: String| {
+                let k = xml_unescape(&k);
+                if encoded { fndn_prim::sigv4::percent_decode(&k.replace('+', "%20")) } else { k }
+            };
+            for v in body.split("<Version>").skip(1) {
+                let v = v.split("</Version>").next().unwrap_or(v);
+                if extract_tag(v, "IsLatest").is_some_and(|l| l.trim() == "false") {
+                    if let Some(k) = extract_tag(v, "Key") {
+                        *out.entry(decode(k)).or_insert(0) += 1;
+                    }
+                }
+            }
+            if !extract_tag(&body, "IsTruncated").is_some_and(|t| t.trim() == "true") {
+                return Ok(Some(out));
+            }
+            let next = |tag: &str, as_: &str| extract_tag(&body, tag).map(|v| (as_.to_string(), decode(v)));
+            let following: Vec<(String, String)> = [next("NextKeyMarker", "key-marker"), next("NextVersionIdMarker", "version-id-marker")].into_iter().flatten().collect();
+            if following.is_empty() || following == at {
+                return Err(StorageError::Backend(format!("list versions of {prefix}: the list is cut and names no next page")));
+            }
+            at = following;
+        }
     }
 
     /// Copy `key` into `out`; the bytes copied, `None` = no such object.
@@ -441,6 +571,27 @@ mod tests {
         for m in [list, parts, first, second, done, head, copy] {
             m.assert();
         }
+    }
+
+    /// The system headers, the tags and the older versions of an object are
+    /// read; a lock goes with the MD5 of the body.
+    #[test]
+    fn an_object_s_own_headers_tags_and_versions() {
+        let mut s = Server::new();
+        let _h = s.mock("HEAD", "/b/k").with_header("content-type", "text/csv").with_header("x-amz-object-lock-mode", "GOVERNANCE").create();
+        let _t = s.mock("GET", "/b/k").match_query(q("tagging")).with_body("<Tagging><TagSet><Tag><Key>team</Key><Value>a&amp;b</Value></Tag></TagSet></Tagging>").create();
+        let _v = s.mock("GET", "/b").match_query(q("versions")).with_body(
+            "<R><IsTruncated>false</IsTruncated><Version><Key>k</Key><IsLatest>true</IsLatest></Version><Version><Key>k</Key><IsLatest>false</IsLatest></Version></R>").create();
+        let put = s.mock("PUT", "/b/k").match_header("content-type", "text/csv").match_header("x-amz-tagging", "team=a%26b")
+            .match_header("x-amz-object-lock-mode", "GOVERNANCE").match_header("content-md5", "XUFAKrxLKna5cZ2REBfFkg==").create();
+        let st = store(&s.url());
+        let h = st.head_meta("k").unwrap().unwrap();
+        assert_eq!(h.system.get("content-type").map(String::as_str), Some("text/csv"));
+        assert_eq!(st.get_tags("k").unwrap().unwrap(), [("team".to_string(), "a&b".to_string())]);
+        assert_eq!(st.older_versions("").unwrap().unwrap().get("k"), Some(&1));
+        let own = [("content-type".to_string(), "text/csv".to_string()), ("x-amz-tagging".into(), tagging_header(&[("team".into(), "a&b".into())])), ("x-amz-object-lock-mode".into(), "GOVERNANCE".into())];
+        st.put_with("k", b"hello", &[], &own).unwrap();
+        put.assert();
     }
 
     /// A key with a line feed, a plus and an ampersand comes back as written.
