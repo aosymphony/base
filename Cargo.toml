@@ -35,7 +35,7 @@ readme       = "README.md"
 
 [workspace.dependencies]
 # THE FLEET PRIMITIVES (op/fndn, open leaf): base-stor-read signs S3 with fndn_prim::sigv4
-fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.95" }
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.96" }
 rmp-serde = "1"
 aes-gcm = "0.10"
 async-trait = "0.1"
@@ -66,7 +66,7 @@ redb = "2"
 reqwest = "0.12"
 rustls = "0.23"
 serde = "1"
-serde_yaml = { package = "fndn-yaml", git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.95" }
+serde_yaml = { package = "fndn-yaml", git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.96" }
 sha2 = "0.10"
 tokio = "1"
 tokio-stream = "0.1"
