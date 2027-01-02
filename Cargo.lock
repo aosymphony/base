@@ -395,7 +395,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf9468729b8cbcea668e36183cb69d317348c2e08e994829fb56ebfdfbaac34"
 dependencies = [
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -457,7 +457,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.95#55c84a9f372dcc36362db54bcd605b8f90117e79"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.96#e3d7875ada35e7816e3ac88fd53de185ff396142"
 dependencies = [
  "chrono",
  "fndn-yaml",
@@ -525,7 +525,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -543,7 +543,7 @@ checksum = "ef25905e51abafe4dcea6c15fec58c57b601cdbd0ee53d22ea1d3016c587d39b"
 [[package]]
 name = "fndn-prim"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.95#af80dc9045c833d792f187029b034489a537c1ea"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.96#77eda5db3352531f329dd78f14dc2f087716fe04"
 dependencies = [
  "hmac",
  "libc",
@@ -553,7 +553,7 @@ dependencies = [
 [[package]]
 name = "fndn-source-access"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.95#af80dc9045c833d792f187029b034489a537c1ea"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.96#77eda5db3352531f329dd78f14dc2f087716fe04"
 dependencies = [
  "rustix",
  "serde",
@@ -563,6 +563,7 @@ dependencies = [
 [[package]]
 name = "fndn-yaml"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.96#77eda5db3352531f329dd78f14dc2f087716fe04"
 dependencies = [
  "foldhash 0.2.0",
  "indexmap",
@@ -1214,7 +1215,7 @@ dependencies = [
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.95#cf5d5cfca2af63eaf01960cd3fdcaacecfccc4d5"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.96#1dbe87116cc3fd299f2fc2281d97aab4cad8c1f7"
 dependencies = [
  "chrono",
  "crlt-lib",
@@ -1444,7 +1445,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1656,7 +1657,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1977,7 +1978,7 @@ dependencies = [
  "getrandom 0.4.2",
  "once_cell",
  "rustix",
- "windows-sys 0.60.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
